@@ -61,6 +61,80 @@ index 000000000..88618a967
 +  - "#io-channel-cells"
 +
 +additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml b/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
+index 364b36151..906be61a3 100644
+--- a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
++++ b/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
+@@ -13,6 +13,7 @@ properties:
+   compatible:
+     oneOf:
+       - const: nxp,nxp-nci-i2c
++      - const: samsung,a51-nxp-nci
+       - items:
+           - enum:
+               - nxp,nq310
+@@ -26,6 +27,25 @@ properties:
+   firmware-gpios:
+     description: Output GPIO pin used to enter firmware download mode
+ 
++  irq-gpios:
++    description: Active-high data-ready GPIO, mapped to an IRQ on the A51
++    maxItems: 1
++
++  detect-gpios:
++    description: Active-high NFC population detection on the A51
++    maxItems: 1
++
++  clock-request-gpios:
++    description: NFC clock-request input on the A51
++    maxItems: 1
++
++  pvdd-supply:
++    description: NFC I/O supply (1.8 V on the A51)
++
++  samsung,pmu-syscon:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description: Exynos9610 PMU containing the NFC clock-request control
++
+   interrupts:
+     maxItems: 1
+ 
+@@ -35,9 +55,34 @@ properties:
+ required:
+   - compatible
+   - enable-gpios
+-  - interrupts
+   - reg
+ 
++allOf:
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: samsung,a51-nxp-nci
++    then:
++      required:
++        - irq-gpios
++        - firmware-gpios
++        - detect-gpios
++        - clock-request-gpios
++        - pvdd-supply
++        - samsung,pmu-syscon
++      properties:
++        interrupts: false
++    else:
++      required:
++        - interrupts
++      properties:
++        irq-gpios: false
++        detect-gpios: false
++        clock-request-gpios: false
++        pvdd-supply: false
++        samsung,pmu-syscon: false
++
+ additionalProperties: false
+ 
+ examples:
 diff --git a/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml b/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml
 new file mode 100644
 index 000000000..e433a1da8
@@ -161,10 +235,43 @@ index 8f92aa917..ea7af4aae 100644
  
  examples:
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..380bd155c 100644
+index 9b3e3d42e..2c26be5ed 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-@@ -195,6 +195,12 @@ memory@80000000 {
+@@ -20,6 +20,32 @@ / {
+ 	model = "Samsung A51 EUR OPEN REV01 based on Exynos9611";
+ 	compatible = "samsung,armv8", "samsung,exynos9610";
+ 
++	/* USI2 wiring, GPIO open-drain transport for initial NFC bring-up. */
++	i2c-nfc {
++		compatible = "i2c-gpio";
++		sda-gpios = <&gpm9 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		scl-gpios = <&gpm8 0 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
++		i2c-gpio,delay-us = <5>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&nfc_bus_pins>;
++
++		nfc@2b {
++			compatible = "samsung,a51-nxp-nci";
++			reg = <0x2b>;
++			irq-gpios = <&gpa1 0 GPIO_ACTIVE_HIGH>;
++			enable-gpios = <&gpg0 0 GPIO_ACTIVE_HIGH>;
++			firmware-gpios = <&gpg1 0 GPIO_ACTIVE_HIGH>;
++			detect-gpios = <&gpg0 3 GPIO_ACTIVE_HIGH>;
++			clock-request-gpios = <&gpa2 6 GPIO_ACTIVE_HIGH>;
++			pvdd-supply = <&nfc_pvdd>;
++			samsung,pmu-syscon = <&pmu_system_controller>;
++			pinctrl-names = "default";
++			pinctrl-0 = <&nfc_alive_inputs &nfc_clkout &nfc_top_gpio>;
++		};
++	};
++
+ 	mshc: mmc@13550000 {
+ 		compatible = "samsung,exynos9611-dw-mshc";
+ 		reg = <0x0 0x13550000 0x2000>;
+@@ -195,6 +221,12 @@ memory@80000000 {
  		      <0x9 0x00000000 0x80000000>;
  	};
  
@@ -177,7 +284,7 @@ index 9b3e3d42e..380bd155c 100644
  	gpio-keys {
  		compatible = "gpio-keys";
  		label = "a51-keys";
-@@ -234,6 +240,26 @@ reserved-memory {
+@@ -234,6 +266,26 @@ reserved-memory {
  		#size-cells = <1>;
  		ranges;
  
@@ -204,7 +311,7 @@ index 9b3e3d42e..380bd155c 100644
  		/*
  		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
  		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
-@@ -277,7 +303,7 @@ wifibt_mem: wifibt@c9000000 {
+@@ -277,7 +329,7 @@ wifibt_mem: wifibt@c9000000 {
  		cma_reserved: linux,cma {
  			compatible = "shared-dma-pool";
  			reusable;
@@ -213,7 +320,7 @@ index 9b3e3d42e..380bd155c 100644
  			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
  			alloc-ranges = <0x0 0x80000000 0x80000000>;
  			linux,cma-default;
-@@ -478,18 +504,42 @@ &i2c_6 {
+@@ -478,18 +530,42 @@ &i2c_6 {
  
  /*
   * SM5713 fuel gauge (I2C address 0x71).  The chip also provides the charger
@@ -258,10 +365,67 @@ index 9b3e3d42e..380bd155c 100644
  	};
  
  	muic: muic@25 {
+@@ -754,3 +830,47 @@ &cpuclk {
+ &cpuclk0 {
+ 	samsung,rail-floor-uv = <650000>;
+ };
++
++/* EUR OPEN REV01: vendor a51_nfc_ese_03.dtsi uses LDO39. */
++&s2mpu09 {
++	regulators {
++		nfc_pvdd: LDO39 {
++			regulator-name = "vdd_ldo39";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
++	};
++};
++
++&pinctrl_cmgp {
++	clocks = <&cmu_cmgp CLK_CMGP_GOUT_GPIO_PCLK>;
++	clock-names = "pclk";
++
++	nfc_bus_pins: nfc-bus-pins {
++		samsung,pins = "gpm8-0", "gpm9-0";
++		samsung,pin-function = <0>;
++		samsung,pin-pud = <0>;
++		samsung,pin-drv = <0>;
++	};
++};
++
++&pinctrl_alive {
++	nfc_alive_inputs: nfc-alive-input-pins {
++		samsung,pins = "gpa1-0", "gpa2-6";
++		samsung,pin-function = <0>;
++		samsung,pin-pud = <0>;
++	};
++
++	nfc_clkout: nfc-clkout-pins {
++		samsung,pins = "gpq0-0";
++		samsung,pin-function = <2>;
++		samsung,pin-pud = <0>;
++	};
++};
++
++&pinctrl_top {
++	nfc_top_gpio: nfc-top-gpio-pins {
++		samsung,pins = "gpg0-0", "gpg0-3", "gpg1-0";
++		samsung,pin-pud = <0>;
++	};
++};
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-index b8cbd8cee..40b4112b1 100644
+index b8cbd8cee..ea98b179e 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
+@@ -126,7 +126,7 @@ acpm_dvfs: dvfs {
+ 			 * regulator-summary.txt); mainline had no consumer for
+ 			 * them, so the PHY was left unpowered.
+ 			 */
+-			pmic {
++			s2mpu09: pmic {
+ 				compatible = "samsung,s2mpu09-pmic";
+ 
+ 				regulators {
 @@ -338,6 +338,19 @@ cmu_cmgp: clock-controller@11c00000 {
  			      "clkcmu_cmgp_bus";
  	};
@@ -348,6 +512,21 @@ index b8cbd8cee..40b4112b1 100644
  			#cooling-cells = <2>;
  		};
  	};
+@@ -868,12 +891,12 @@ gpm7-gpio-bank {
+ 			#gpio-cells = <2>;
+ 		};
+ 
+-		gpm8-gpio-bank {
++		gpm8: gpm8-gpio-bank {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 		};
+ 
+-		gpm9-gpio-bank {
++		gpm9: gpm9-gpio-bank {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 		};
 @@ -1095,7 +1118,7 @@ gpc2-gpio-bank {
  			#gpio-cells = <2>;
  		};
@@ -1187,6 +1366,402 @@ index 88ed1b24e..1c0baced7 100644
  	.id_table = mss100_i2c_id,
  };
  module_i2c_driver(mss100_driver);
+diff --git a/drivers/nfc/Kconfig b/drivers/nfc/Kconfig
+index 288c6f1c6..c6cc57fd8 100644
+--- a/drivers/nfc/Kconfig
++++ b/drivers/nfc/Kconfig
+@@ -60,6 +60,13 @@ config NFC_VIRTUAL_NCI
+ 
+ 	  If unsure, say N.
+ 
++config NFC_NXP_NCI_A51
++	tristate "NXP NCI transport for Samsung Galaxy A51"
++	depends on NFC_NCI && I2C && OF && GPIOLIB && REGULATOR && MFD_SYSCON
++	help
++	  Normal-mode NCI transport with A51-specific power and clock control.
++	  Firmware downloading and secure-element access are not supported.
++
+ source "drivers/nfc/fdp/Kconfig"
+ source "drivers/nfc/pn544/Kconfig"
+ source "drivers/nfc/pn533/Kconfig"
+diff --git a/drivers/nfc/Makefile b/drivers/nfc/Makefile
+index 7b1bfde1d..952dea291 100644
+--- a/drivers/nfc/Makefile
++++ b/drivers/nfc/Makefile
+@@ -15,6 +15,7 @@ obj-$(CONFIG_NFC_TRF7970A)	+= trf7970a.o
+ obj-$(CONFIG_NFC_ST21NFCA)  	+= st21nfca/
+ obj-$(CONFIG_NFC_ST_NCI)	+= st-nci/
+ obj-$(CONFIG_NFC_NXP_NCI)	+= nxp-nci/
++obj-$(CONFIG_NFC_NXP_NCI_A51)	+= nxp-nci-a51.o
+ obj-$(CONFIG_NFC_S3FWRN5)	+= s3fwrn5/
+ obj-$(CONFIG_NFC_ST95HF)	+= st95hf/
+ obj-$(CONFIG_NFC_VIRTUAL_NCI)	+= virtual_ncidev.o
+diff --git a/drivers/nfc/nxp-nci-a51.c b/drivers/nfc/nxp-nci-a51.c
+new file mode 100644
+index 000000000..dddc0ff56
+--- /dev/null
++++ b/drivers/nfc/nxp-nci-a51.c
+@@ -0,0 +1,360 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Samsung Galaxy A51 NXP NCI transport, normal mode only.
++ * NCI framing and retry policy follow drivers/nfc/nxp-nci/i2c.c.
++ */
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/regmap.h>
++#include <linux/regulator/consumer.h>
++#include <linux/skbuff.h>
++#include <net/nfc/nci_core.h>
++
++#define A51_NFC_CLK_CTRL	0xa0c
++#define A51_NFC_CLK_MASK	(BIT(30) | BIT(31))
++#define A51_NFC_PROTOCOLS	(NFC_PROTO_JEWEL_MASK | NFC_PROTO_MIFARE_MASK | \
++				 NFC_PROTO_FELICA_MASK | NFC_PROTO_ISO14443_MASK | \
++				 NFC_PROTO_ISO14443_B_MASK | NFC_PROTO_NFC_DEP_MASK)
++
++struct a51_nci {
++	struct i2c_client *client;
++	struct nci_dev *ndev;
++	struct gpio_desc *ven;
++	struct gpio_desc *firm;
++	struct regulator *pvdd;
++	struct regmap *pmu;
++	unsigned int old_clk;
++	int irq;
++	struct mutex lock;
++	bool powered;
++	bool irq_enabled;
++	bool shutting_down;
++	int fault;
++};
++
++/* Called with lock held. Never wait for the IRQ thread under this lock. */
++static void a51_nci_mask_irq(struct a51_nci *phy)
++{
++	if (phy->irq_enabled) {
++		disable_irq_nosync(phy->irq);
++		phy->irq_enabled = false;
++	}
++}
++
++static void a51_nci_fault(struct a51_nci *phy, int err)
++{
++	phy->fault = err;
++	a51_nci_mask_irq(phy);
++	dev_err_ratelimited(&phy->client->dev,
++			    "NCI transport failed: %d; power-cycle NFC to recover\n",
++			    err);
++}
++
++static int a51_nci_open(struct nci_dev *ndev)
++{
++	struct a51_nci *phy = nci_get_drvdata(ndev);
++	int ret = 0;
++
++	mutex_lock(&phy->lock);
++	if (phy->shutting_down) {
++		ret = -ESHUTDOWN;
++		goto out;
++	}
++	if (phy->powered) {
++		ret = -EBUSY;
++		goto out;
++	}
++
++	/* FIRM is physically low for normal NCI, not download mode. */
++	gpiod_set_value_cansleep(phy->firm, 0);
++	gpiod_set_value_cansleep(phy->ven, 0);
++	usleep_range(10000, 15000);
++	phy->fault = 0;
++	phy->powered = true;
++	gpiod_set_value_cansleep(phy->ven, 1);
++	usleep_range(10000, 15000);
++	phy->irq_enabled = true;
++	enable_irq(phy->irq);
++out:
++	mutex_unlock(&phy->lock);
++	return ret;
++}
++
++static int a51_nci_close(struct nci_dev *ndev)
++{
++	struct a51_nci *phy = nci_get_drvdata(ndev);
++
++	mutex_lock(&phy->lock);
++	a51_nci_mask_irq(phy);
++	phy->powered = false;
++	gpiod_set_value_cansleep(phy->ven, 0);
++	gpiod_set_value_cansleep(phy->firm, 0);
++	usleep_range(10000, 15000);
++	mutex_unlock(&phy->lock);
++	synchronize_irq(phy->irq);
++	return 0;
++}
++
++static int a51_nci_send(struct nci_dev *ndev, struct sk_buff *skb)
++{
++	struct a51_nci *phy = nci_get_drvdata(ndev);
++	int ret;
++
++	mutex_lock(&phy->lock);
++	if (!phy->powered || phy->shutting_down) {
++		ret = -ESHUTDOWN;
++		goto out;
++	}
++	if (phy->fault) {
++		ret = phy->fault;
++		goto out;
++	}
++	if (skb->len < NCI_CTRL_HDR_SIZE ||
++	    skb->len != NCI_CTRL_HDR_SIZE + skb->data[2]) {
++		ret = -EINVAL;
++		goto out;
++	}
++
++	ret = i2c_master_send(phy->client, skb->data, skb->len);
++	if (ret < 0) {
++		/* NXP controller can NACK the first write when in standby. */
++		msleep(110);
++		ret = i2c_master_send(phy->client, skb->data, skb->len);
++	}
++	if (ret != skb->len) {
++		if (ret >= 0)
++			ret = -EREMOTEIO;
++		a51_nci_fault(phy, ret);
++	} else {
++		ret = 0;
++	}
++out:
++	mutex_unlock(&phy->lock);
++	if (ret)
++		kfree_skb(skb);
++	else
++		consume_skb(skb);
++	return ret;
++}
++
++static irqreturn_t a51_nci_irq(int irq, void *data)
++{
++	struct a51_nci *phy = data;
++	struct sk_buff *skb;
++	u8 hdr[NCI_CTRL_HDR_SIZE];
++	int ret;
++
++	mutex_lock(&phy->lock);
++	if (!phy->powered || phy->fault || phy->shutting_down)
++		goto out;
++
++	/* NXP normal-mode framing: separate reads for header and payload. */
++	ret = i2c_master_recv(phy->client, hdr, sizeof(hdr));
++	if (ret != sizeof(hdr)) {
++		if (ret >= 0)
++			ret = -EREMOTEIO;
++		goto fault;
++	}
++	skb = alloc_skb(sizeof(hdr) + hdr[2], GFP_KERNEL);
++	if (!skb) {
++		ret = -ENOMEM;
++		goto fault;
++	}
++	skb_put_data(skb, hdr, sizeof(hdr));
++	if (hdr[2]) {
++		ret = i2c_master_recv(phy->client, skb_put(skb, hdr[2]), hdr[2]);
++		if (ret != hdr[2]) {
++			kfree_skb(skb);
++			if (ret >= 0)
++				ret = -EREMOTEIO;
++			goto fault;
++		}
++	}
++	/* nci_recv_frame() takes ownership, including on failure. */
++	nci_recv_frame(phy->ndev, skb);
++	goto out;
++fault:
++	/* A failed read can leave the level-high interrupt asserted. */
++	a51_nci_fault(phy, ret);
++out:
++	mutex_unlock(&phy->lock);
++	return IRQ_HANDLED;
++}
++
++static int a51_nci_post_setup(struct nci_dev *ndev)
++{
++	struct a51_nci *phy = nci_get_drvdata(ndev);
++
++	dev_info(&phy->client->dev,
++		 "NCI initialized: version 0x%02x, manufacturer 0x%02x, info 0x%08x\n",
++		 ndev->nci_ver, ndev->manufact_id, ndev->manufact_specific_info);
++	return 0;
++}
++
++static const struct nci_ops a51_nci_ops = {
++	.open = a51_nci_open,
++	.close = a51_nci_close,
++	.send = a51_nci_send,
++	.post_setup = a51_nci_post_setup,
++};
++
++static void a51_nci_restore_clock(void *data)
++{
++	struct a51_nci *phy = data;
++	int ret;
++
++	ret = regmap_update_bits(phy->pmu, A51_NFC_CLK_CTRL,
++				 A51_NFC_CLK_MASK, phy->old_clk & A51_NFC_CLK_MASK);
++	if (ret)
++		dev_err(&phy->client->dev, "cannot restore NFC clock: %d\n", ret);
++}
++
++static void a51_nci_disable_supply(void *data)
++{
++	struct a51_nci *phy = data;
++	int ret = regulator_disable(phy->pvdd);
++
++	if (ret)
++		dev_err(&phy->client->dev, "cannot disable NFC PVDD: %d\n", ret);
++}
++
++static int a51_nci_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct a51_nci *phy;
++	struct gpio_desc *detect, *irq_gpio, *clk_req;
++	int ret;
++
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
++		return -EOPNOTSUPP;
++	phy = devm_kzalloc(dev, sizeof(*phy), GFP_KERNEL);
++	if (!phy)
++		return -ENOMEM;
++	phy->client = client;
++	mutex_init(&phy->lock);
++	i2c_set_clientdata(client, phy);
++
++	detect = devm_gpiod_get(dev, "detect", GPIOD_IN);
++	if (IS_ERR(detect))
++		return dev_err_probe(dev, PTR_ERR(detect), "NFC detect GPIO\n");
++	ret = gpiod_get_value_cansleep(detect);
++	if (ret < 0)
++		return dev_err_probe(dev, ret, "read NFC detect GPIO\n");
++	if (!ret)
++		return dev_err_probe(dev, -ENODEV, "NFC not fitted (detect low)\n");
++
++	phy->ven = devm_gpiod_get(dev, "enable", GPIOD_OUT_LOW);
++	if (IS_ERR(phy->ven))
++		return dev_err_probe(dev, PTR_ERR(phy->ven), "VEN GPIO\n");
++	phy->firm = devm_gpiod_get(dev, "firmware", GPIOD_OUT_LOW);
++	if (IS_ERR(phy->firm))
++		return dev_err_probe(dev, PTR_ERR(phy->firm), "FIRM GPIO\n");
++	clk_req = devm_gpiod_get(dev, "clock-request", GPIOD_IN);
++	if (IS_ERR(clk_req))
++		return dev_err_probe(dev, PTR_ERR(clk_req), "clock request GPIO\n");
++	irq_gpio = devm_gpiod_get(dev, "irq", GPIOD_IN);
++	if (IS_ERR(irq_gpio))
++		return dev_err_probe(dev, PTR_ERR(irq_gpio), "IRQ GPIO\n");
++	phy->irq = gpiod_to_irq(irq_gpio);
++	if (phy->irq < 0)
++		return dev_err_probe(dev, phy->irq, "NFC GPIO IRQ mapping\n");
++
++	/* No dummy supply: PVDD is required on this board. */
++	phy->pvdd = devm_regulator_get_optional(dev, "pvdd");
++	if (IS_ERR(phy->pvdd))
++		return dev_err_probe(dev, PTR_ERR(phy->pvdd), "NFC PVDD\n");
++	phy->pmu = syscon_regmap_lookup_by_phandle(dev->of_node,
++						  "samsung,pmu-syscon");
++	if (IS_ERR(phy->pmu))
++		return dev_err_probe(dev, PTR_ERR(phy->pmu), "NFC PMU syscon\n");
++	ret = regmap_read(phy->pmu, A51_NFC_CLK_CTRL, &phy->old_clk);
++	if (ret)
++		return dev_err_probe(dev, ret, "read NFC clock control\n");
++	ret = devm_add_action_or_reset(dev, a51_nci_restore_clock, phy);
++	if (ret)
++		return ret;
++	/* Same two bits as downstream pn547.c; preserve all other bits. */
++	ret = regmap_update_bits(phy->pmu, A51_NFC_CLK_CTRL,
++				 A51_NFC_CLK_MASK, A51_NFC_CLK_MASK);
++	if (ret)
++		return dev_err_probe(dev, ret, "enable NFC clock request\n");
++	ret = regulator_set_voltage(phy->pvdd, 1800000, 1800000);
++	if (ret)
++		return dev_err_probe(dev, ret, "set NFC PVDD to 1.8 V\n");
++	ret = regulator_enable(phy->pvdd);
++	if (ret)
++		return dev_err_probe(dev, ret, "enable NFC PVDD\n");
++	ret = devm_add_action_or_reset(dev, a51_nci_disable_supply, phy);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++
++	phy->ndev = nci_allocate_device(&a51_nci_ops, A51_NFC_PROTOCOLS, 0, 0);
++	if (!phy->ndev)
++		return -ENOMEM;
++	nci_set_parent_dev(phy->ndev, dev);
++	nci_set_drvdata(phy->ndev, phy);
++
++	/* Request but keep masked before publishing the NCI device. */
++	ret = devm_request_threaded_irq(dev, phy->irq, NULL, a51_nci_irq,
++					IRQF_ONESHOT | IRQF_NO_AUTOEN |
++					IRQF_TRIGGER_HIGH, "a51-nfc", phy);
++	if (ret) {
++		dev_err_probe(dev, ret, "request NFC IRQ\n");
++		goto free_nci;
++	}
++	ret = nci_register_device(phy->ndev);
++	if (ret)
++		goto free_nci;
++	dev_info(dev, "A51 NCI transport registered (IRQ %d, VEN off)\n", phy->irq);
++	return 0;
++
++free_nci:
++	nci_free_device(phy->ndev);
++	return ret;
++}
++
++static void a51_nci_remove(struct i2c_client *client)
++{
++	struct a51_nci *phy = i2c_get_clientdata(client);
++
++	/* Unregister may issue CORE_RESET and call close. No transport lock. */
++	nci_unregister_device(phy->ndev);
++	a51_nci_close(phy->ndev);
++	nci_free_device(phy->ndev);
++}
++
++static void a51_nci_shutdown(struct i2c_client *client)
++{
++	struct a51_nci *phy = i2c_get_clientdata(client);
++
++	mutex_lock(&phy->lock);
++	phy->shutting_down = true;
++	mutex_unlock(&phy->lock);
++	a51_nci_close(phy->ndev);
++}
++
++static const struct of_device_id a51_nci_of_match[] = {
++	{ .compatible = "samsung,a51-nxp-nci" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, a51_nci_of_match);
++
++static struct i2c_driver a51_nci_driver = {
++	.driver = {
++		.name = "nxp-nci-a51",
++		.of_match_table = a51_nci_of_match,
++	},
++	.probe = a51_nci_probe,
++	.remove = a51_nci_remove,
++	.shutdown = a51_nci_shutdown,
++};
++module_i2c_driver(a51_nci_driver);
++
++MODULE_DESCRIPTION("Samsung Galaxy A51 NXP NCI I2C transport");
++MODULE_LICENSE("GPL");
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
 index c703cc43c..ad831e047 100644
 --- a/drivers/power/supply/Kconfig
@@ -2172,6 +2747,18 @@ index 235c9ee95..9fcc9dcd4 100644
  			  BIT(POWER_SUPPLY_USB_TYPE_DCP) |
  			  BIT(POWER_SUPPLY_USB_TYPE_CDP),
  };
+diff --git a/drivers/regulator/s2mpu09-regulator.c b/drivers/regulator/s2mpu09-regulator.c
+index 3e8e11522..db2d95bf1 100644
+--- a/drivers/regulator/s2mpu09-regulator.c
++++ b/drivers/regulator/s2mpu09-regulator.c
+@@ -159,6 +159,7 @@ static const struct s2mpu09_rail_info {
+ 	{ "LDO12", 0x45,  700000, 12500,  850000, false },
+ 	{ "LDO13", 0x46,  700000, 25000, 1800000, false },
+ 	{ "LDO14", 0x47, 1800000, 25000, 3000000, false },
++	{ "LDO39", 0x60,  700000, 25000, 1800000, false },
+ };
+ 
+ static const struct s2mpu09_rail_info *s2mpu09_rail_match(const char *name)
 diff --git a/drivers/soc/samsung/exynos9610-wlbt.h b/drivers/soc/samsung/exynos9610-wlbt.h
 index b86389344..82eeb4b9f 100644
 --- a/drivers/soc/samsung/exynos9610-wlbt.h
