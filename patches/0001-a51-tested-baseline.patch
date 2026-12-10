@@ -1,18 +1,183 @@
+diff --git a/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml b/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml
+new file mode 100644
+index 000000000..88618a967
+--- /dev/null
++++ b/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml
+@@ -0,0 +1,57 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/iio/adc/samsung,exynos-adc-v3.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Samsung Exynos ADC v3 shared with the context hub
++
++maintainers:
++  - Bao Anh <baoanh@example.com>
++
++description: |
++  The Exynos9610/9611 12-bit ADC is shared between the application processor
++  and context hub. Three CMGP SYSREG words implement the Peterson semaphore.
++  The AP owns only its S0 interface clock and IRQ. The vendor board does
++  not specify a reference supply, so only raw ADC readings are exposed.
++
++properties:
++  compatible:
++    const: samsung,exynos-adc-v3
++
++  reg:
++    items:
++      - description: ADC register bank
++      - description: AP flag, CHUB flag and turn in CMGP SYSREG (12 bytes)
++
++  reg-names:
++    items:
++      - const: adc
++      - const: arbitration
++
++  clocks:
++    items:
++      - description: AP ADC S0 interface clock
++      - description: CMGP SYSREG PCLK
++
++  clock-names:
++    items:
++      - const: adc
++      - const: sysreg
++
++  interrupts:
++    maxItems: 1
++
++  "#io-channel-cells":
++    const: 1
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - clocks
++  - clock-names
++  - interrupts
++  - "#io-channel-cells"
++
++additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml b/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml
+new file mode 100644
+index 000000000..e433a1da8
+--- /dev/null
++++ b/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml
+@@ -0,0 +1,57 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/power/supply/samsung,sm5713-charger.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Silicon Mitus SM5713 charger and FLED torch
++
++maintainers:
++  - Bao Anh <baoanh@example.com>
++
++description: |
++  Charger and FLED share I2C address 0x49 and the boost converter. The
++  A51 has an external charger thermistor and active-high FLED enables.
++  Both GPIOs are required for torch operation; flash stays inactive.
++
++properties:
++  compatible:
++    const: samsung,sm5713-charger
++
++  reg:
++    maxItems: 1
++
++  io-channels:
++    maxItems: 1
++
++  io-channel-names:
++    const: charger-temp
++
++  samsung,temperature-table:
++    description: |
++      Board-calibrated pairs of raw ADC readings and signed temperature
++      in tenths of a degree Celsius, in strictly increasing ADC order
++      and strictly decreasing temperature order. Negative temperatures
++      are encoded as signed 32-bit cells.
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    minItems: 4
++    maxItems: 256
++
++  torch-enable-gpios:
++    maxItems: 1
++
++  flash-enable-gpios:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++
++dependencies:
++  io-channels: [io-channel-names, "samsung,temperature-table"]
++  io-channel-names: [io-channels, "samsung,temperature-table"]
++  samsung,temperature-table: [io-channels, io-channel-names]
++  torch-enable-gpios: [flash-enable-gpios]
++  flash-enable-gpios: [torch-enable-gpios]
++
++additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml b/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
+index 8f92aa917..ea7af4aae 100644
+--- a/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
++++ b/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
+@@ -22,10 +22,31 @@ properties:
+   reg:
+     maxItems: 1
+ 
++  io-channels:
++    maxItems: 1
++
++  io-channel-names:
++    const: battery-temp
++
++  samsung,temperature-table:
++    description: |
++      Board-calibrated pairs of raw ADC readings and signed temperature
++      in tenths of a degree Celsius, in strictly increasing ADC order
++      and strictly decreasing temperature order. Negative temperatures
++      are encoded as signed 32-bit cells.
++    $ref: /schemas/types.yaml#/definitions/uint32-array
++    minItems: 4
++    maxItems: 256
++
+ required:
+   - compatible
+   - reg
+ 
++dependencies:
++  io-channels: [io-channel-names, "samsung,temperature-table"]
++  io-channel-names: [io-channels, "samsung,temperature-table"]
++  samsung,temperature-table: [io-channels, io-channel-names]
++
+ additionalProperties: false
+ 
+ examples:
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..230768cdc 100644
+index 9b3e3d42e..380bd155c 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-@@ -191,8 +191,7 @@ memory@80000000 {
- 		reg = <0x0 0x80000000 0x3ab00000>,
- 		      <0x0 0xc0000000 0x20000000>,
- 		      <0x0 0xe1900000 0x1e700000>,
--		      <0x8 0x80000000 0x80000000>,
--		      <0x9 0x00000000 0x80000000>;
-+		      <0x8 0x80000000 0x80000000>;
+@@ -195,6 +195,12 @@ memory@80000000 {
+ 		      <0x9 0x00000000 0x80000000>;
  	};
  
++	/* A51 vendor board: active-high coin DC motor enable. */
++	vibrator {
++		compatible = "gpio-vibrator";
++		enable-gpios = <&gpg2 5 GPIO_ACTIVE_HIGH>;
++	};
++
  	gpio-keys {
-@@ -234,6 +233,26 @@ reserved-memory {
+ 		compatible = "gpio-keys";
+ 		label = "a51-keys";
+@@ -234,6 +240,26 @@ reserved-memory {
  		#size-cells = <1>;
  		ranges;
  
@@ -39,7 +204,7 @@ index 9b3e3d42e..230768cdc 100644
  		/*
  		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
  		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
-@@ -277,7 +296,7 @@ wifibt_mem: wifibt@c9000000 {
+@@ -277,7 +303,7 @@ wifibt_mem: wifibt@c9000000 {
  		cma_reserved: linux,cma {
  			compatible = "shared-dma-pool";
  			reusable;
@@ -48,11 +213,76 @@ index 9b3e3d42e..230768cdc 100644
  			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
  			alloc-ranges = <0x0 0x80000000 0x80000000>;
  			linux,cma-default;
+@@ -478,18 +504,42 @@ &i2c_6 {
+ 
+ /*
+  * SM5713 fuel gauge (I2C address 0x71).  The chip also provides the charger
+- * (0x49) and MUIC (0x25) on i2c_1 and a USB-PD controller on i2c_0; only the
+- * fuel gauge has a mainline driver so far.
++ * (0x49) and MUIC (0x25) on i2c_1 and a USB-PD controller on i2c_0.
++ * The AP ADC supplies battery and charger thermistor readings.
+  */
++&adc {
++	status = "okay";
++};
++
+ &i2c_1 {
+ 	fuel_gauge: fuel-gauge@71 {
+ 		compatible = "siliconmitus,sm5713-fuelgauge";
+ 		reg = <0x71>;
++		io-channels = <&adc 1>;
++		io-channel-names = "battery-temp";
++		/* Raw ADC, temperature in 0.1 C, from Samsung A51. */
++		samsung,temperature-table = <314 900 364 850 418 800 492 750 576 700
++			654 650 733 620 784 600 913 550 1043 500
++			1077 490 1107 480 1141 470 1175 460 1210 450
++			1244 440 1278 430 1312 420 1346 410 1381 400
++			1493 380 1608 350 1808 300 2061 250 2309 200
++			2502 150 2636 120 2725 100 2818 80 2923 50
++			3112 0 3257 (-50) 3400 (-100) 3515 (-150) 3612 (-200)>;
+ 	};
+ 
+ 	charger: charger@49 {
+ 		compatible = "samsung,sm5713-charger";
+ 		reg = <0x49>;
++		io-channels = <&adc 3>;
++		io-channel-names = "charger-temp";
++		samsung,temperature-table = <290 900 339 850 391 800 461 750 542 700
++			631 650 685 620 735 600 810 580 853 550
++			998 500 1158 450 1276 420 1338 400 1423 380
++			1531 350 1736 300 1982 250 2224 200 2420 150
++			2554 120 2639 100 2728 80 2835 50 3030 0
++			3187 (-50) 3326 (-100) 3461 (-150) 3562 (-200)>;
++		torch-enable-gpios = <&gpa1 3 GPIO_ACTIVE_HIGH>;
++		flash-enable-gpios = <&gpg0 6 GPIO_ACTIVE_HIGH>;
+ 	};
+ 
+ 	muic: muic@25 {
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-index b8cbd8cee..fbe2de1f1 100644
+index b8cbd8cee..40b4112b1 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-@@ -603,6 +603,8 @@ cpu0: cpu@0 {
+@@ -338,6 +338,19 @@ cmu_cmgp: clock-controller@11c00000 {
+ 			      "clkcmu_cmgp_bus";
+ 	};
+ 
++	/* ADCv3 and the three AP/CHUB arbitration words in CMGP SYSREG. */
++	adc: adc@11c30000 {
++		compatible = "samsung,exynos-adc-v3";
++		reg = <0x0 0x11c30000 0x100>, <0x0 0x11c13100 0xc>;
++		reg-names = "adc", "arbitration";
++		interrupts = <GIC_SPI 271 IRQ_TYPE_LEVEL_HIGH>;
++		clocks = <&cmu_cmgp CLK_CMGP_QCH_ADC_S0>,
++			 <&cmu_cmgp CLK_CMGP_GOUT_SYSREG_PCLK>;
++		clock-names = "adc", "sysreg";
++		#io-channel-cells = <1>;
++		status = "disabled";
++	};
++
+ 	/*
+ 	 * Watchdogs.  DOWNSTREAM_READONLY/arch/arm64/boot/dts/exynos/
+ 	 * exynos9610.dts:2839-2860 uses "samsung,exynos7-wdt" for WDT_CPUCL0
+@@ -603,6 +616,8 @@ cpu0: cpu@0 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x0>;
  			enable-method = "psci";
@@ -61,7 +291,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -615,6 +617,7 @@ cpu1: cpu@1 {
+@@ -615,6 +630,7 @@ cpu1: cpu@1 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x1>;
  			enable-method = "psci";
@@ -69,7 +299,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -627,6 +630,7 @@ cpu2: cpu@2 {
+@@ -627,6 +643,7 @@ cpu2: cpu@2 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x2>;
  			enable-method = "psci";
@@ -77,7 +307,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -639,6 +643,7 @@ cpu3: cpu@3 {
+@@ -639,6 +656,7 @@ cpu3: cpu@3 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x3>;
  			enable-method = "psci";
@@ -85,7 +315,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -651,6 +656,8 @@ cpu4: cpu@100 {
+@@ -651,6 +669,8 @@ cpu4: cpu@100 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x100>;
  			enable-method = "psci";
@@ -94,7 +324,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -663,6 +670,7 @@ cpu5: cpu@101 {
+@@ -663,6 +683,7 @@ cpu5: cpu@101 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x101>;
  			enable-method = "psci";
@@ -102,7 +332,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -675,6 +683,7 @@ cpu6: cpu@102 {
+@@ -675,6 +696,7 @@ cpu6: cpu@102 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x102>;
  			enable-method = "psci";
@@ -110,7 +340,7 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -687,6 +696,7 @@ cpu7: cpu@103 {
+@@ -687,6 +709,7 @@ cpu7: cpu@103 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x103>;
  			enable-method = "psci";
@@ -118,6 +348,69 @@ index b8cbd8cee..fbe2de1f1 100644
  			#cooling-cells = <2>;
  		};
  	};
+@@ -1095,7 +1118,7 @@ gpc2-gpio-bank {
+ 			#gpio-cells = <2>;
+ 		};
+ 
+-		gpg0-gpio-bank {
++		gpg0: gpg0-gpio-bank {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
+ 		};
+diff --git a/drivers/clk/samsung/clk-exynos9610.c b/drivers/clk/samsung/clk-exynos9610.c
+index 00e6396a4..490df4b1f 100644
+--- a/drivers/clk/samsung/clk-exynos9610.c
++++ b/drivers/clk/samsung/clk-exynos9610.c
+@@ -95,6 +95,7 @@
+ #define QCH_SPEEDY_APM			0x30ac
+ 
+ #define GATE_CLKCMU_CMGP_BUS		0x2000
++#define QCH_CMGP_ADC_S0			0x3004
+ #define MUX_CMGP_ADC			0x1000
+ #define MUX_CMGP_I2C			0x1004
+ #define MUX_CMGP_USI00			0x1008
+@@ -793,7 +794,12 @@ PNAME(cmgp_mux_usi00_p) = {
+ 	"gout_clkcmu_cmgp_bus",
+ };
+ 
++/* Vendor cmucal-node.c: ADC mux is OSCCLK_CMGP or DIV_CLK_CMGP_ADC. */
++PNAME(cmgp_mux_adc_p) = { "oscclk_cmgp", "div_clk_cmgp_adc" };
++
+ static const struct samsung_mux_clock exynos9610_cmgp_mux_clks[] __initconst = {
++	MUX_F(CLK_CMGP_MUX_ADC, "mux_cmgp_adc", cmgp_mux_adc_p,
++	      MUX_CMGP_ADC, 0, 1, 0, CLK_MUX_READ_ONLY),
+ 	MUX_F(CLK_CMGP_MUX_I2C, "mux_cmgp_i2c", cmgp_mux_i2c_p,
+ 	      MUX_CMGP_I2C, 0, 1, 0, CLK_GET_RATE_NOCACHE),
+ 	MUX_F(CLK_CMGP_MUX_USI00, "mux_cmgp_usi00", cmgp_mux_usi00_p,
+@@ -1637,6 +1643,12 @@ static void __init exynos9610_cmu_cmgp_init(struct device_node *np)
+ 	exynos9610_cmgp_i2c_mux_hw = ctx->clk_data.hws[CLK_CMGP_MUX_I2C];
+ 	exynos9610_cmgp_base = ctx->reg_base;
+ 
++	/* AP interface only: do not change the CHUB S1 or shared ADC gate. */
++	if (exynos9610_register_qch(ctx, CLK_CMGP_QCH_ADC_S0,
++				    "qch_cmgp_adc_s0", "mux_cmgp_adc",
++				    QCH_CMGP_ADC_S0))
++		pr_err("%s: failed to register ADC S0 QCH\n", __func__);
++
+ 	if (exynos9610_register_mode_aware_gate(ctx,
+ 						CLK_CMGP_GOUT_CMU_PCLK,
+ 						"gout_cmgp_cmu_pclk",
+diff --git a/drivers/gpu/drm/exynos9610/exynos9610_dpu.c b/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
+index 59c5459b2..614bdccaa 100644
+--- a/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
++++ b/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
+@@ -251,8 +251,9 @@ static void exynos9610_dpu_commit(struct exynos9610_dpu *dpu)
+ 	       dpu->idma + IDMA_SRC_SIZE);
+ 	writel(size, dpu->idma + IDMA_IMG_SIZE);
+ 
+-	format |= dpu_read(dpu, dpu->idma, IDMA_IN_CON) &
+-		  ~IDMA_IN_CON_IMG_FORMAT_MASK;
++	format = IDMA_IN_CON_IMG_FORMAT(format) |
++		 (dpu_read(dpu, dpu->idma, IDMA_IN_CON) &
++		  ~IDMA_IN_CON_IMG_FORMAT_MASK);
+ 	writel(format, dpu->idma + IDMA_IN_CON);
+ 
+ 	writel(DECON_WIN_XY(0, 0),
 diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
 index 9ac1a9670..855e4ff17 100644
 --- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
@@ -253,6 +546,254 @@ index 9ac1a9670..855e4ff17 100644
  	if (IS_ERR(ctx->reset_gpio))
  		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
  				     "failed to get the reset GPIO\n");
+diff --git a/drivers/iio/adc/exynos_adc.c b/drivers/iio/adc/exynos_adc.c
+index f24008978..5f2040151 100644
+--- a/drivers/iio/adc/exynos_adc.c
++++ b/drivers/iio/adc/exynos_adc.c
+@@ -16,6 +16,7 @@
+ #include <linux/kernel.h>
+ #include <linux/slab.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/clk.h>
+ #include <linux/completion.h>
+ #include <linux/of.h>
+@@ -398,6 +399,7 @@ static const struct exynos_adc_data exynos7_adc_data = {
+ };
+ 
+ static const struct of_device_id exynos_adc_match[] = {
++	{ .compatible = "samsung,exynos-adc-v3" },
+ 	{
+ 		.compatible = "samsung,s3c6410-adc",
+ 		.data = &exynos_adc_s3c64xx_data,
+@@ -540,6 +542,187 @@ static const struct iio_chan_spec exynos_adc_iio_channels[] = {
+ 	ADC_CHANNEL(9, "adc9"),
+ };
+ 
++
++/*
++ * Exynos9610/9611 ADCv3 is shared with CHUB.  The vendor driver arbitrates
++ * at CMGP SYSREG + 0x3100 and enables the AP clock/IRQ only for a conversion.
++ * Keep the legacy ADCv1/v2 lifetime and voltage-scale handling unchanged.
++ */
++#define ADC_V3_AP_FLAG          0x0
++#define ADC_V3_CHUB_FLAG        0x4
++#define ADC_V3_TURN             0x8
++#define ADC_V3_CHUB_TURN        1
++#define ADC_V3_DAT              0x08
++#define ADC_V3_SOFT_NON_RESET   BIT(1)
++
++struct exynos_adc_v3 {
++	void __iomem *regs;
++	void __iomem *arb;
++	struct clk *clk;
++	struct clk *sysreg_clk;
++	struct mutex lock;
++	struct completion done;
++	int irq;
++	u32 value;
++	bool suspended;
++};
++
++static irqreturn_t exynos_adc_v3_irq(int irq, void *data)
++{
++	struct exynos_adc_v3 *adc = data;
++
++	/* Ignore a pending interrupt left over from another conversion. */
++	if (!(readl(ADC_V2_INT_ST(adc->regs)) & BIT(0)))
++		return IRQ_NONE;
++	adc->value = readl(adc->regs + ADC_V3_DAT) & ADC_DATX_MASK;
++	writel(1, ADC_V2_INT_ST(adc->regs));
++	complete(&adc->done);
++	return IRQ_HANDLED;
++}
++
++static int exynos_adc_v3_read_raw(struct iio_dev *indio_dev,
++				 const struct iio_chan_spec *chan,
++				 int *val, int *val2, long mask)
++{
++	struct exynos_adc_v3 *adc = iio_priv(indio_dev);
++	int ret;
++	u32 flag;
++
++	if (mask != IIO_CHAN_INFO_RAW || chan->channel >= 12)
++		return -EINVAL;
++
++	mutex_lock(&adc->lock);
++	if (adc->suspended) {
++		ret = -EBUSY;
++		goto unlock;
++	}
++	/* Serialize all AP callers before asserting the Peterson flag. */
++	writel(1, adc->arb + ADC_V3_AP_FLAG);
++	writel(ADC_V3_CHUB_TURN, adc->arb + ADC_V3_TURN);
++	/* Read back the MMIO writes before inspecting the other participant. */
++	readl(adc->arb + ADC_V3_TURN);
++	ret = read_poll_timeout(readl, flag,
++				!flag || readl(adc->arb + ADC_V3_TURN) != ADC_V3_CHUB_TURN,
++				1000, 100000, false, adc->arb + ADC_V3_CHUB_FLAG);
++	if (ret) {
++		dev_warn_ratelimited(&indio_dev->dev, "ADCv3 CHUB arbitration timed out\n");
++		goto release;
++	}
++
++	ret = clk_prepare_enable(adc->clk);
++	if (ret)
++		goto release;
++
++	/* Vendor ADCv3 reset, release reset, conversion time 6. */
++	writel(ADC_V2_CON1_SOFT_RESET, ADC_V2_CON1(adc->regs));
++	writel(ADC_V3_SOFT_NON_RESET, ADC_V2_CON1(adc->regs));
++	writel(ADC_V2_CON2_C_TIME(6) | ADC_V2_CON2_ACH_SEL(chan->channel),
++	       ADC_V2_CON2(adc->regs));
++	writel(0, ADC_V2_INT_EN(adc->regs));
++	writel(1, ADC_V2_INT_ST(adc->regs));
++	reinit_completion(&adc->done);
++	enable_irq(adc->irq);
++	writel(1, ADC_V2_INT_EN(adc->regs));
++	writel(ADC_V3_SOFT_NON_RESET | ADC_CON_EN_START,
++	       ADC_V2_CON1(adc->regs));
++
++	if (!wait_for_completion_timeout(&adc->done, EXYNOS_ADC_TIMEOUT)) {
++		dev_warn_ratelimited(&indio_dev->dev, "ADCv3 conversion timed out\n");
++		ret = -ETIMEDOUT;
++	} else {
++		*val = adc->value;
++		ret = IIO_VAL_INT;
++	}
++
++	/* Quiesce the IRQ before giving the converter back to CHUB. */
++	writel(0, ADC_V2_INT_EN(adc->regs));
++	disable_irq(adc->irq);
++	if (ret < 0) {
++		writel(ADC_V2_CON1_SOFT_RESET, ADC_V2_CON1(adc->regs));
++		writel(ADC_V3_SOFT_NON_RESET, ADC_V2_CON1(adc->regs));
++	}
++	writel(1, ADC_V2_INT_ST(adc->regs));
++	writel(0, ADC_V2_CON2(adc->regs));
++	readl(ADC_V2_INT_ST(adc->regs));
++	clk_disable_unprepare(adc->clk);
++release:
++	/* Includes arbitration timeout and all clock/conversion failures. */
++	writel(0, adc->arb + ADC_V3_AP_FLAG);
++	readl(adc->arb + ADC_V3_AP_FLAG);
++unlock:
++	mutex_unlock(&adc->lock);
++	return ret;
++}
++
++static const struct iio_info exynos_adc_v3_iio_info = {
++	.read_raw = exynos_adc_v3_read_raw,
++};
++
++#define ADC_V3_CHANNEL(n) { \
++	.type = IIO_VOLTAGE, .indexed = 1, .channel = (n), \
++	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW), \
++}
++
++static const struct iio_chan_spec exynos_adc_v3_channels[] = {
++	ADC_V3_CHANNEL(0), ADC_V3_CHANNEL(1), ADC_V3_CHANNEL(2),
++	ADC_V3_CHANNEL(3), ADC_V3_CHANNEL(4), ADC_V3_CHANNEL(5),
++	ADC_V3_CHANNEL(6), ADC_V3_CHANNEL(7), ADC_V3_CHANNEL(8),
++	ADC_V3_CHANNEL(9), ADC_V3_CHANNEL(10), ADC_V3_CHANNEL(11),
++};
++
++static int exynos_adc_v3_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct iio_dev *indio_dev;
++	struct exynos_adc_v3 *adc;
++	int ret;
++
++	indio_dev = devm_iio_device_alloc(dev, sizeof(*adc));
++	if (!indio_dev)
++		return -ENOMEM;
++	adc = iio_priv(indio_dev);
++	adc->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(adc->regs))
++		return PTR_ERR(adc->regs);
++	adc->arb = devm_platform_ioremap_resource(pdev, 1);
++	if (IS_ERR(adc->arb))
++		return PTR_ERR(adc->arb);
++	adc->clk = devm_clk_get(dev, "adc");
++	if (IS_ERR(adc->clk))
++		return dev_err_probe(dev, PTR_ERR(adc->clk), "ADC clock\n");
++	/* Keep the arbitration register clock live while CHUB may access it. */
++	adc->sysreg_clk = devm_clk_get_enabled(dev, "sysreg");
++	if (IS_ERR(adc->sysreg_clk))
++		return dev_err_probe(dev, PTR_ERR(adc->sysreg_clk), "SYSREG clock\n");
++	adc->irq = platform_get_irq(pdev, 0);
++	if (adc->irq < 0)
++		return adc->irq;
++	mutex_init(&adc->lock);
++	init_completion(&adc->done);
++	ret = devm_request_irq(dev, adc->irq, exynos_adc_v3_irq,
++			       IRQF_NO_AUTOEN, dev_name(dev), adc);
++	if (ret)
++		return dev_err_probe(dev, ret, "ADCv3 interrupt\n");
++
++	indio_dev->name = "exynos9611-adc";
++	indio_dev->info = &exynos_adc_v3_iio_info;
++	indio_dev->modes = INDIO_DIRECT_MODE;
++	indio_dev->channels = exynos_adc_v3_channels;
++	indio_dev->num_channels = ARRAY_SIZE(exynos_adc_v3_channels);
++	platform_set_drvdata(pdev, indio_dev);
++	return devm_iio_device_register(dev, indio_dev);
++}
++
++static int exynos_adc_v3_set_suspended(struct iio_dev *indio_dev, bool suspend)
++{
++	struct exynos_adc_v3 *adc = iio_priv(indio_dev);
++
++	mutex_lock(&adc->lock);
++	adc->suspended = suspend;
++	mutex_unlock(&adc->lock);
++	return 0;
++}
++
+ static int exynos_adc_probe(struct platform_device *pdev)
+ {
+ 	struct exynos_adc *info = NULL;
+@@ -548,6 +731,9 @@ static int exynos_adc_probe(struct platform_device *pdev)
+ 	int ret;
+ 	int irq;
+ 
++	if (of_device_is_compatible(np, "samsung,exynos-adc-v3"))
++		return exynos_adc_v3_probe(pdev);
++
+ 	indio_dev = devm_iio_device_alloc(&pdev->dev, sizeof(struct exynos_adc));
+ 	if (!indio_dev)
+ 		return -ENOMEM;
+@@ -671,6 +857,9 @@ static void exynos_adc_remove(struct platform_device *pdev)
+ 	struct iio_dev *indio_dev = platform_get_drvdata(pdev);
+ 	struct exynos_adc *info = iio_priv(indio_dev);
+ 
++	if (of_device_is_compatible(pdev->dev.of_node, "samsung,exynos-adc-v3"))
++		return; /* devres unregisters IIO before releasing the IRQ. */
++
+ 	of_platform_depopulate(&indio_dev->dev);
+ 	iio_device_unregister(indio_dev);
+ 	free_irq(info->irq, info);
+@@ -686,6 +875,9 @@ static int exynos_adc_suspend(struct device *dev)
+ 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
+ 	struct exynos_adc *info = iio_priv(indio_dev);
+ 
++	if (of_device_is_compatible(dev->of_node, "samsung,exynos-adc-v3"))
++		return exynos_adc_v3_set_suspended(indio_dev, true);
++
+ 	if (info->data->exit_hw)
+ 		info->data->exit_hw(info);
+ 	exynos_adc_disable_clk(info);
+@@ -700,6 +892,9 @@ static int exynos_adc_resume(struct device *dev)
+ 	struct exynos_adc *info = iio_priv(indio_dev);
+ 	int ret;
+ 
++	if (of_device_is_compatible(dev->of_node, "samsung,exynos-adc-v3"))
++		return exynos_adc_v3_set_suspended(indio_dev, false);
++
+ 	ret = regulator_enable(info->vdd);
+ 	if (ret)
+ 		return ret;
 diff --git a/drivers/input/touchscreen/melfas_mss100.c b/drivers/input/touchscreen/melfas_mss100.c
 index 88ed1b24e..1c0baced7 100644
 --- a/drivers/input/touchscreen/melfas_mss100.c
@@ -646,11 +1187,151 @@ index 88ed1b24e..1c0baced7 100644
  	.id_table = mss100_i2c_id,
  };
  module_i2c_driver(mss100_driver);
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index c703cc43c..ad831e047 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -283,7 +283,7 @@ config MUIC_SM5713
+ 
+ config CHARGER_SM5713
+ 	tristate "Silicon Mitus SM5713 charger"
+-	depends on I2C
++	depends on I2C && IIO && LEDS_CLASS && GPIOLIB
+ 	select REGMAP_I2C
+ 	help
+ 	  Say Y to enable the switch-mode charger found in the Silicon Mitus
+@@ -293,7 +293,7 @@ config CHARGER_SM5713
+ 
+ config BATTERY_SM5713
+ 	tristate "Silicon Mitus SM5713 fuel gauge"
+-	depends on I2C
++	depends on I2C && IIO
+ 	select REGMAP_I2C
+ 	help
+ 	  Say Y to enable the fuel gauge found in the Silicon Mitus SM5713,
+diff --git a/drivers/power/supply/sm5713-thermistor.h b/drivers/power/supply/sm5713-thermistor.h
+new file mode 100644
+index 000000000..749e9ff19
+--- /dev/null
++++ b/drivers/power/supply/sm5713-thermistor.h
+@@ -0,0 +1,93 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _SM5713_THERMISTOR_H
++#define _SM5713_THERMISTOR_H
++
++#include <linux/iio/consumer.h>
++#include <linux/property.h>
++#include <linux/slab.h>
++
++struct sm5713_thermistor {
++	struct iio_channel *channel;
++	u32 *table;
++	unsigned int count;
++};
++
++static int sm5713_thermistor_init(struct device *dev,
++				  struct sm5713_thermistor *th,
++				  const char *name)
++{
++	int n, i, ret;
++
++	if (!device_property_present(dev, "io-channels"))
++		return device_property_present(dev, "samsung,temperature-table") ?
++			-EINVAL : 0;
++	n = device_property_count_u32(dev, "samsung,temperature-table");
++	if (n < 4 || n > 256 || n % 2)
++		return -EINVAL;
++	th->table = devm_kcalloc(dev, n, sizeof(*th->table), GFP_KERNEL);
++	if (!th->table)
++		return -ENOMEM;
++	ret = device_property_read_u32_array(dev, "samsung,temperature-table",
++					     th->table, n);
++	if (ret)
++		return ret;
++	for (i = 0; i < n; i += 2) {
++		if (th->table[i] > 4095 || (s32)th->table[i + 1] < -1000 ||
++		    (s32)th->table[i + 1] > 2000)
++			return -EINVAL;
++		if (i && (th->table[i] <= th->table[i - 2] ||
++			  (s32)th->table[i + 1] >= (s32)th->table[i - 1]))
++			return -EINVAL;
++	}
++	th->channel = devm_iio_channel_get(dev, name);
++	if (IS_ERR(th->channel))
++		return PTR_ERR(th->channel);
++	th->count = n / 2;
++	return 0;
++}
++
++static int sm5713_thermistor_convert(const u32 *t, unsigned int n,
++				      int raw, int *temp)
++{
++	unsigned int i;
++	int x0, x1, y0, y1;
++
++	/* Out-of-table values may mean a short or open thermistor. */
++	if (raw < (int)t[0] || raw > (int)t[2 * (n - 1)])
++		return -ERANGE;
++	for (i = 1; i < n; i++) {
++		x1 = t[2 * i];
++		if (raw > x1)
++			continue;
++		x0 = t[2 * i - 2];
++		y0 = (s32)t[2 * i - 1];
++		y1 = (s32)t[2 * i + 1];
++		/* Round toward the hotter value, including below zero. */
++		*temp = y0 + (raw - x0) * (y1 - y0) / (x1 - x0);
++		return 0;
++	}
++	return -ERANGE;
++}
++
++static int sm5713_thermistor_read(struct sm5713_thermistor *th, int *temp)
++{
++	int i, ret, raw, sum = 0, lo = 4095, hi = 0;
++
++	if (!th->channel)
++		return -ENODATA;
++	/* Vendor adc_check_count=5, discard minimum and maximum. */
++	for (i = 0; i < 5; i++) {
++		ret = iio_read_channel_raw(th->channel, &raw);
++		if (ret < 0)
++			return ret;
++		if (raw < (int)th->table[0] ||
++		    raw > (int)th->table[2 * (th->count - 1)])
++			return -ERANGE;
++		sum += raw;
++		lo = min(lo, raw);
++		hi = max(hi, raw);
++	}
++	return sm5713_thermistor_convert(th->table, th->count,
++					 (sum - lo - hi) / 3, temp);
++}
++#endif
 diff --git a/drivers/power/supply/sm5713_charger.c b/drivers/power/supply/sm5713_charger.c
-index 59c4fb629..763175798 100644
+index 59c4fb629..ef101ee5a 100644
 --- a/drivers/power/supply/sm5713_charger.c
 +++ b/drivers/power/supply/sm5713_charger.c
-@@ -61,8 +61,6 @@
+@@ -22,6 +22,9 @@
+  */
+ 
+ #include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/leds.h>
+ #include <linux/debugfs.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
+@@ -31,6 +34,8 @@
+ #include <linux/regmap.h>
+ #include <linux/workqueue.h>
+ 
++#include "sm5713-thermistor.h"
++
+ /* Charger registers (SM5713_CHG_REG_* in the vendor header) */
+ #define SM5713_CHG_STATUS1	0x0d
+ #define SM5713_CHG_STATUS2	0x0e
+@@ -61,8 +66,6 @@
  
  /* WDTCNTL: writing the reset bit re-arms the charger watchdog; self-clearing */
  #define SM5713_CHG_WDTCNTL_RESET	BIT(6)
@@ -659,7 +1340,7 @@ index 59c4fb629..763175798 100644
  
  /*
   * VBUSCNTL[6:0] sets the input current limit in 25 mA steps above 100 mA;
-@@ -128,6 +126,7 @@
+@@ -128,6 +131,7 @@
   *		not overwrite it from the MUIC cable type
   * @end_threshold: battery level (percent) at which charging must stop, 0 = off
   * @limit_active: charging is currently inhibited by @end_threshold
@@ -667,7 +1348,7 @@ index 59c4fb629..763175798 100644
   * @vbus:	cached VBUS presence
   * @charging:	cached charging state
   * @health:	cached health
-@@ -146,13 +145,12 @@ struct sm5713_charger {
+@@ -146,13 +150,22 @@ struct sm5713_charger {
  	bool input_limit_user;
  	unsigned int end_threshold;
  	bool limit_active;
@@ -679,10 +1360,20 @@ index 59c4fb629..763175798 100644
  	bool suspended;
 -	bool wdtcntl_saved_valid;
 -	u32 wdtcntl_saved;
++	struct sm5713_thermistor thermistor;
++	struct gpio_desc *torch_gpio;
++	struct gpio_desc *flash_gpio;
++	struct led_classdev torch;
++	struct delayed_work torch_work;
++	unsigned int torch_level;
++	u32 torch_saved_boost;
++	bool torch_restore;
++	bool torch_registered;
++	struct dentry *otg_debugfs;
  };
  
  static int sm5713_chg_read(struct sm5713_charger *chg, u8 reg, u32 *val)
-@@ -201,6 +199,40 @@ static int sm5713_chg_refresh(struct sm5713_charger *chg)
+@@ -201,6 +214,279 @@ static int sm5713_chg_refresh(struct sm5713_charger *chg)
  /* Re-enable charging a few percent below the configured threshold. */
  #define SM5713_CHG_LIMIT_HYSTERESIS	3
  
@@ -697,7 +1388,8 @@ index 59c4fb629..763175798 100644
 +{
 +	union power_supply_propval val;
 +	struct power_supply *bat;
-+	int ret = -ENODEV;
++	int ret = -ENODEV, chg_ret = 0, chg_temp = 0;
++	bool was_blocked = chg->temp_blocked;
 +
 +	bat = power_supply_get_by_name("battery");
 +	if (bat) {
@@ -706,49 +1398,431 @@ index 59c4fb629..763175798 100644
 +		power_supply_put(bat);
 +	}
 +
-+	if (ret)
++	if (chg->thermistor.channel)
++		chg_ret = sm5713_thermistor_read(&chg->thermistor, &chg_temp);
++
++	if (ret || chg_ret || chg_temp >= SM5713_CHG_TEMP_MAX)
 +		chg->temp_blocked = true;
 +	else if (val.intval >= SM5713_CHG_TEMP_MAX ||
 +		 val.intval <= SM5713_CHG_TEMP_MIN)
 +		chg->temp_blocked = true;
 +	else if (val.intval <= SM5713_CHG_TEMP_MAX_RESUME &&
-+		 val.intval >= SM5713_CHG_TEMP_MIN_RESUME)
++		 val.intval >= SM5713_CHG_TEMP_MIN_RESUME &&
++		 chg_temp <= SM5713_CHG_TEMP_MAX_RESUME)
 +		chg->temp_blocked = false;
 +
-+	if (chg->temp_blocked)
-+		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
-+				       SM5713_CHG_CNTL1_ENQ4FET, 0);
++	if (ret || chg_ret)
++		dev_warn_ratelimited(chg->dev,
++			"thermal read failed (battery %d, charger %d); charging inhibited\n",
++			ret, chg_ret);
++	if (was_blocked != chg->temp_blocked)
++		dev_info(chg->dev, "thermal gate: %s\n",
++			 chg->temp_blocked ? "inhibit" : "allow");
++	if (chg->temp_blocked) {
++		ret = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++					     SM5713_CHG_CNTL1_ENQ4FET, 0);
++		if (ret)
++			dev_err_ratelimited(chg->dev, "failed to inhibit charging: %d\n", ret);
++	}
++}
++
++/*
++ * FLED1 shares the charger's I2C address, boost and operation-mode register.
++ * Keep all transitions under chg->lock.  Camera flash and AFC/PD negotiation
++ * are deliberately unsupported; the torch is for unplugged operation only.
++ */
++#define SM5713_CHG_FLED1CNTL1       0x41
++#define SM5713_CHG_FLED1CNTL2       0x42
++#define SM5713_FLED_MODE_MASK       GENMASK(1, 0)
++#define SM5713_FLED_MODE_EXTERNAL   0x3
++#define SM5713_FLED_TORCH_MASK      GENMASK(6, 4)
++#define SM5713_CHG_OP_MODE_FLASH    0x8
++#define SM5713_CHG_BOOST_MASK       (GENMASK(7, 6) | GENMASK(3, 0))
++#define SM5713_CHG_TORCH_BOOST      (BIT(6) | 0x1) /* 900 mA, 4.5 V */
++#define SM5713_TORCH_MAX            5 /* codes 0..4: 50..150 mA */
++#define SM5713_TORCH_POLL           msecs_to_jiffies(200)
++
++static int sm5713_chg_torch_no_vbus(struct sm5713_charger *chg)
++{
++	union power_supply_propval val;
++	u32 st;
++	int ret;
++
++	ret = sm5713_chg_read(chg, SM5713_CHG_STATUS1, &st);
++	if (ret)
++		return ret;
++	if (st & (SM5713_CHG_STATUS1_VBUS_POK | SM5713_CHG_STATUS1_VBUS_OV))
++		return -EBUSY;
++	if (chg->muic) {
++		ret = power_supply_get_property(chg->muic, POWER_SUPPLY_PROP_ONLINE, &val);
++		if (ret)
++			return ret;
++		if (val.intval)
++			return -EBUSY;
++	}
++	return 0;
++}
++
++static int __sm5713_chg_torch_off(struct sm5713_charger *chg)
++{
++	int ret, err;
++	bool was_on = chg->torch_level;
++
++	if (!chg->torch_gpio)
++		return 0;
++
++	/* The independent external enables turn the LED off even on I2C error. */
++	gpiod_set_value_cansleep(chg->torch_gpio, 0);
++	gpiod_set_value_cansleep(chg->flash_gpio, 0);
++	WRITE_ONCE(chg->torch_level, 0);
++	if (was_on && chg->torch_registered)
++		led_classdev_notify_brightness_hw_changed(&chg->torch, 0);
++
++	if (!chg->torch_restore)
++		return 0;
++
++	ret = sm5713_chg_update_bits(chg, SM5713_CHG_FLED1CNTL1,
++				     SM5713_FLED_MODE_MASK, 0);
++	/* Always attempt to leave flash boost, even if FLED disable failed. */
++	err = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL2,
++				     SM5713_CHG_CNTL2_MODE_MASK,
++				     SM5713_CHG_OP_MODE_CHG_VBUS);
++	if (!ret)
++		ret = err;
++	/* Only restore boost parameters once the mode switch succeeded. */
++	if (!err) {
++		err = sm5713_chg_update_bits(chg, SM5713_CHG_BSTCNTL1,
++					     SM5713_CHG_BOOST_MASK,
++					     chg->torch_saved_boost);
++		if (!ret)
++			ret = err;
++	}
++	if (!ret)
++		chg->torch_restore = false;
++	else
++		dev_warn_ratelimited(chg->dev, "torch boost restore failed: %d\n", ret);
++	return ret;
++}
++
++static void sm5713_chg_torch_work(struct work_struct *work)
++{
++	struct sm5713_charger *chg = container_of(to_delayed_work(work),
++						 struct sm5713_charger, torch_work);
++
++	mutex_lock(&chg->lock);
++	if (chg->torch_restore && (!chg->torch_level || chg->suspended ||
++				    chg->temp_blocked ||
++				    sm5713_chg_torch_no_vbus(chg)))
++		__sm5713_chg_torch_off(chg);
++	if (chg->torch_restore && !chg->suspended)
++		schedule_delayed_work(&chg->torch_work, SM5713_TORCH_POLL);
++	mutex_unlock(&chg->lock);
++}
++
++static enum led_brightness sm5713_chg_torch_get(struct led_classdev *led)
++{
++	struct sm5713_charger *chg = container_of(led, struct sm5713_charger, torch);
++
++	return READ_ONCE(chg->torch_level);
++}
++
++static int sm5713_chg_torch_set(struct led_classdev *led,
++				 enum led_brightness brightness)
++{
++	struct sm5713_charger *chg = container_of(led, struct sm5713_charger, torch);
++	u32 mode, boost;
++	int ret;
++
++	mutex_lock(&chg->lock);
++	if (chg->suspended) {
++		ret = brightness ? -EBUSY : 0;
++		goto out;
++	}
++	if (!brightness) {
++		ret = __sm5713_chg_torch_off(chg);
++		goto out;
++	}
++	if (brightness > SM5713_TORCH_MAX) {
++		ret = -EINVAL;
++		goto out;
++	}
++	ret = sm5713_chg_torch_no_vbus(chg);
++	if (ret)
++		goto fail;
++	__sm5713_chg_update_temp(chg);
++	if (chg->temp_blocked) {
++		ret = -EPERM;
++		goto fail;
++	}
++
++	if (!chg->torch_level) {
++		/* Finish any previous failed rollback before trying again. */
++		if (chg->torch_restore) {
++			ret = __sm5713_chg_torch_off(chg);
++			if (ret)
++				goto out;
++		}
++		ret = sm5713_chg_read(chg, SM5713_CHG_CNTL2, &mode);
++		if (ret)
++			goto out;
++		if ((mode & SM5713_CHG_CNTL2_MODE_MASK) != SM5713_CHG_OP_MODE_CHG_VBUS) {
++			ret = -EBUSY; /* Includes existing OTG and unknown modes. */
++			goto out;
++		}
++		ret = sm5713_chg_read(chg, SM5713_CHG_BSTCNTL1, &boost);
++		if (ret)
++			goto out;
++		chg->torch_saved_boost = boost & SM5713_CHG_BOOST_MASK;
++		/* Mark rollback needed before any possibly partial I2C writes. */
++		chg->torch_restore = true;
++		ret = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++					     SM5713_CHG_CNTL1_ENQ4FET, 0);
++		if (ret)
++			goto fail;
++		ret = sm5713_chg_update_bits(chg, SM5713_CHG_BSTCNTL1,
++					     SM5713_CHG_BOOST_MASK, SM5713_CHG_TORCH_BOOST);
++		if (ret)
++			goto fail;
++		ret = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL2,
++					     SM5713_CHG_CNTL2_MODE_MASK, SM5713_CHG_OP_MODE_FLASH);
++		if (ret)
++			goto fail;
++		/* Vendor notes about 7 ms for boost mode transition. */
++		msleep(10);
++	}
++
++	/* Never enable the flash GPIO; update torch current while disabled. */
++	gpiod_set_value_cansleep(chg->torch_gpio, 0);
++	gpiod_set_value_cansleep(chg->flash_gpio, 0);
++	ret = sm5713_chg_update_bits(chg, SM5713_CHG_FLED1CNTL2,
++				     SM5713_FLED_TORCH_MASK, (brightness - 1) << 4);
++	if (ret)
++		goto fail;
++	ret = sm5713_chg_update_bits(chg, SM5713_CHG_FLED1CNTL1,
++				     SM5713_FLED_MODE_MASK, SM5713_FLED_MODE_EXTERNAL);
++	if (ret)
++		goto fail;
++	/* Recheck after boost setup and immediately before enabling the LED. */
++	ret = sm5713_chg_torch_no_vbus(chg);
++	if (ret)
++		goto fail;
++	gpiod_set_value_cansleep(chg->torch_gpio, 1);
++	WRITE_ONCE(chg->torch_level, brightness);
++	goto out;
++fail:
++	__sm5713_chg_torch_off(chg);
++out:
++	if (chg->torch_restore && !chg->suspended)
++		schedule_delayed_work(&chg->torch_work, SM5713_TORCH_POLL);
++	mutex_unlock(&chg->lock);
++	return ret;
++}
++
++static int sm5713_chg_torch_init(struct sm5713_charger *chg)
++{
++	struct device *dev = chg->dev;
++	struct gpio_desc *flash, *torch;
++	int ret;
++
++	if (!device_property_present(dev, "torch-enable-gpios"))
++		return 0;
++	flash = devm_gpiod_get(dev, "flash-enable", GPIOD_OUT_LOW);
++	if (IS_ERR(flash))
++		return PTR_ERR(flash);
++	torch = devm_gpiod_get(dev, "torch-enable", GPIOD_OUT_LOW);
++	if (IS_ERR(torch))
++		return PTR_ERR(torch);
++
++	ret = sm5713_chg_update_bits(chg, SM5713_CHG_FLED1CNTL1,
++				     SM5713_FLED_MODE_MASK, 0);
++	if (ret)
++		return ret;
++	chg->flash_gpio = flash;
++	chg->torch_gpio = torch;
++	chg->torch.name = "white:torch";
++	chg->torch.max_brightness = SM5713_TORCH_MAX;
++	chg->torch.brightness_set_blocking = sm5713_chg_torch_set;
++	chg->torch.brightness_get = sm5713_chg_torch_get;
++	chg->torch.flags = LED_BRIGHT_HW_CHANGED;
++	ret = devm_led_classdev_register(dev, &chg->torch);
++	if (!ret)
++		chg->torch_registered = true;
++	return ret;
 +}
 +
  /**
   * __sm5713_chg_update_limit() - decide whether the charge limit inhibits charging
   * @chg:	charger state, @chg->lock held
-@@ -248,6 +280,7 @@ static void sm5713_chg_limit_work(struct work_struct *work)
+@@ -247,10 +533,19 @@ static void sm5713_chg_limit_work(struct work_struct *work)
+ 			     limit_work);
  
  	mutex_lock(&chg->lock);
++	if (chg->suspended)
++		goto out;
  	__sm5713_chg_update_limit(chg);
 +	__sm5713_chg_update_temp(chg);
++	if (chg->temp_blocked && chg->torch_restore)
++		__sm5713_chg_torch_off(chg);
++	if (chg->limit_active || chg->torch_restore)
++		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++				       SM5713_CHG_CNTL1_ENQ4FET, 0);
++out:
  	mutex_unlock(&chg->lock);
  
- 	if (!chg->suspended)
-@@ -271,8 +304,9 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
+-	if (!chg->suspended)
++	if (!READ_ONCE(chg->suspended))
+ 		schedule_delayed_work(&chg->limit_work,
+ 				      SM5713_CHG_CABLE_PERIOD);
+ }
+@@ -267,15 +562,18 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
+ {
+ 	mutex_lock(&chg->lock);
+ 
+-	if (sm5713_chg_refresh(chg))
++	if (chg->suspended || sm5713_chg_refresh(chg))
  		goto out;
  
  	__sm5713_chg_update_limit(chg);
-+	__sm5713_chg_update_temp(chg);
- 
+-
 -	if (chg->vbus && !chg->limit_active) {
-+	if (chg->vbus && !chg->limit_active && !chg->temp_blocked) {
- 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
- 				       SM5713_CHG_CNTL1_ENQ4FET,
- 				       SM5713_CHG_CNTL1_ENQ4FET);
-@@ -652,12 +686,14 @@ static int sm5713_chg_set_property(struct power_supply *psy,
+-		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+-				       SM5713_CHG_CNTL1_ENQ4FET,
+-				       SM5713_CHG_CNTL1_ENQ4FET);
++	__sm5713_chg_update_temp(chg);
++
++	if (chg->vbus && !chg->limit_active && !chg->temp_blocked &&
++	    !chg->torch_restore) {
++		if (sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++					   SM5713_CHG_CNTL1_ENQ4FET,
++					   SM5713_CHG_CNTL1_ENQ4FET))
++			goto out;
+ 		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+ 				       SM5713_CHG_WDTCNTL_RESET,
+ 				       SM5713_CHG_WDTCNTL_RESET);
+@@ -420,6 +718,8 @@ static void sm5713_chg_cable_work(struct work_struct *work)
+ 	unsigned int limit;
+ 
+ 	mutex_lock(&chg->lock);
++	if (chg->suspended)
++		goto out;
+ 
+ 	if (!chg->muic)
+ 		chg->muic = power_supply_get_by_name("sm5713-muic");
+@@ -446,9 +746,10 @@ static void sm5713_chg_cable_work(struct work_struct *work)
+ 			sm5713_chg_apply_input_limit(chg, limit);
+ 	}
+ 
++out:
+ 	mutex_unlock(&chg->lock);
+ 
+-	if (chg->suspended)
++	if (READ_ONCE(chg->suspended))
+ 		return;
+ 
+ 	schedule_delayed_work(&chg->cable_work, SM5713_CHG_CABLE_PERIOD);
+@@ -461,12 +762,13 @@ static void sm5713_chg_wdt_work(struct work_struct *work)
+ 			     wdt_work);
+ 
+ 	/* Resume restarts this; the I2C bus is gone while suspended. */
+-	if (chg->suspended)
++	if (READ_ONCE(chg->suspended))
+ 		return;
+ 
+ 	sm5713_chg_kick_watchdog(chg);
+ 	sm5713_chg_cable_work(&chg->cable_work.work);
+-	schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
++	if (!READ_ONCE(chg->suspended))
++		schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
+ }
+ 
+ /**
+@@ -484,6 +786,10 @@ static int sm5713_chg_set_otg_boost(struct sm5713_charger *chg, bool on)
+ 
+ 	mutex_lock(&chg->lock);
+ 
++	if (chg->suspended || chg->torch_restore) {
++		mutex_unlock(&chg->lock);
++		return -EBUSY;
++	}
+ 	if (on) {
+ 		ret = sm5713_chg_update_bits(chg, SM5713_CHG_BSTCNTL1,
+ 					     GENMASK(7, 0),
+@@ -518,6 +824,7 @@ static ssize_t sm5713_chg_otg_write(struct file *file,
+ 	struct sm5713_charger *chg = s->private;
+ 	unsigned int value;
+ 	char buf[8];
++	int ret;
+ 
+ 	if (count == 0 || count >= sizeof(buf))
+ 		return -EINVAL;
+@@ -528,8 +835,9 @@ static ssize_t sm5713_chg_otg_write(struct file *file,
+ 	if (kstrtouint(buf, 0, &value))
+ 		return -EINVAL;
+ 
+-	if (sm5713_chg_set_otg_boost(chg, value))
+-		return -EIO;
++	ret = sm5713_chg_set_otg_boost(chg, value);
++	if (ret)
++		return ret;
+ 
+ 	return count;
+ }
+@@ -572,12 +880,19 @@ static int sm5713_chg_get_property(struct power_supply *psy,
+ 	int ret = 0;
+ 
+ 	mutex_lock(&chg->lock);
++	if (chg->suspended) {
++		ret = -EBUSY;
++		goto out;
++	}
+ 	if (sm5713_chg_refresh(chg)) {
+ 		ret = -EIO;
+ 		goto out;
+ 	}
+ 
+ 	switch (psp) {
++	case POWER_SUPPLY_PROP_TEMP:
++		ret = sm5713_thermistor_read(&chg->thermistor, &val->intval);
++		break;
+ 	case POWER_SUPPLY_PROP_STATUS:
+ 		if (chg->charging)
+ 			val->intval = POWER_SUPPLY_STATUS_CHARGING;
+@@ -605,6 +920,8 @@ static int sm5713_chg_get_property(struct power_supply *psy,
+ 		break;
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
+ 		ret = sm5713_chg_get_cc_current(chg, &val->intval);
++		if (!ret)
++			val->intval *= 1000;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE:
+ 		ret = sm5713_chg_get_cc_voltage(chg, &val->intval);
+@@ -630,6 +947,10 @@ static int sm5713_chg_set_property(struct power_supply *psy,
+ 	int ret = 0;
+ 
+ 	mutex_lock(&chg->lock);
++	if (chg->suspended) {
++		mutex_unlock(&chg->lock);
++		return -EBUSY;
++	}
+ 
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+@@ -648,16 +969,22 @@ static int sm5713_chg_set_property(struct power_supply *psy,
+ 		}
+ 		chg->end_threshold = val->intval;
+ 		__sm5713_chg_update_limit(chg);
++		__sm5713_chg_update_temp(chg);
+ 		/* Apply the new decision now rather than at the next kick. */
++		ret = sm5713_chg_refresh(chg);
++		if (ret)
++			break;
  		if (chg->vbus) {
- 			sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+-			sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++			ret = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
  					       SM5713_CHG_CNTL1_ENQ4FET,
 -					       chg->limit_active ? 0 :
 +					       chg->limit_active ||
-+					       chg->temp_blocked ? 0 :
++					       chg->temp_blocked || chg->torch_restore ? 0 :
  					       SM5713_CHG_CNTL1_ENQ4FET);
  		}
 -		dev_info(chg->dev, "charge limit %u%% (%s)\n",
@@ -760,7 +1834,63 @@ index 59c4fb629..763175798 100644
  		break;
  	default:
  		ret = -EINVAL;
-@@ -763,37 +799,19 @@ static int sm5713_chg_probe(struct i2c_client *client)
+@@ -683,6 +1010,7 @@ static int sm5713_chg_property_is_writeable(struct power_supply *psy,
+ }
+ 
+ static enum power_supply_property sm5713_chg_props[] = {
++	POWER_SUPPLY_PROP_TEMP,
+ 	POWER_SUPPLY_PROP_STATUS,
+ 	POWER_SUPPLY_PROP_PRESENT,
+ 	POWER_SUPPLY_PROP_ONLINE,
+@@ -726,6 +1054,8 @@ static int sm5713_chg_probe(struct i2c_client *client)
+ 	INIT_DELAYED_WORK(&chg->wdt_work, sm5713_chg_wdt_work);
+ 	INIT_DELAYED_WORK(&chg->limit_work, sm5713_chg_limit_work);
+ 	INIT_DELAYED_WORK(&chg->cable_work, sm5713_chg_cable_work);
++	INIT_DELAYED_WORK(&chg->torch_work, sm5713_chg_torch_work);
++	chg->temp_blocked = true;
+ 
+ 	chg->regmap = devm_regmap_init_i2c(client, &sm5713_chg_regmap_config);
+ 	if (IS_ERR(chg->regmap))
+@@ -739,6 +1069,16 @@ static int sm5713_chg_probe(struct i2c_client *client)
+ 
+ 	dev_info(&client->dev, "SM5713 charger, device ID %#04x\n", id);
+ 
++	if (device_property_present(chg->dev, "io-channels")) {
++		ret = sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++					     SM5713_CHG_CNTL1_ENQ4FET, 0);
++		if (ret)
++			return dev_err_probe(chg->dev, ret, "inhibit charger before thermal setup\n");
++	}
++	ret = sm5713_thermistor_init(chg->dev, &chg->thermistor, "charger-temp");
++	if (ret)
++		return dev_err_probe(chg->dev, ret, "charger thermistor\n");
++
+ 	psy_cfg.drv_data = chg;
+ 	psy_cfg.fwnode = dev_fwnode(&client->dev);
+ 	chg->psy = devm_power_supply_register(&client->dev, &sm5713_chg_desc,
+@@ -749,13 +1089,18 @@ static int sm5713_chg_probe(struct i2c_client *client)
+ 
+ 	i2c_set_clientdata(client, chg);
+ 
+-	debugfs_create_file("otg_boost", 0644, NULL, chg,
+-			    &sm5713_chg_otg_fops);
++	/* A torch setup failure must not stop battery charging/monitoring. */
++	ret = sm5713_chg_torch_init(chg);
++	if (ret)
++		dev_warn(chg->dev, "torch unavailable: %d\n", ret);
++
++	chg->otg_debugfs = debugfs_create_file("otg_boost", 0644, NULL, chg,
++					     &sm5713_chg_otg_fops);
+ 
+ 	sm5713_chg_kick_watchdog(chg);
+ 	sm5713_chg_cable_work(&chg->cable_work.work);
+ 	schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
+-	if (!chg->suspended)
++	if (!READ_ONCE(chg->suspended))
+ 		schedule_delayed_work(&chg->limit_work,
+ 				      SM5713_CHG_CABLE_PERIOD);
+ 
+@@ -763,36 +1108,29 @@ static int sm5713_chg_probe(struct i2c_client *client)
  }
  
  /*
@@ -783,29 +1913,42 @@ index 59c4fb629..763175798 100644
  {
  	struct sm5713_charger *chg = dev_get_drvdata(dev);
 -	u32 val;
+-
+-	chg->suspended = true;
+-	cancel_delayed_work_sync(&chg->wdt_work);
+-	cancel_delayed_work_sync(&chg->cable_work);
+-	cancel_delayed_work_sync(&chg->limit_work);
++	int ret;
  
- 	chg->suspended = true;
- 	cancel_delayed_work_sync(&chg->wdt_work);
- 	cancel_delayed_work_sync(&chg->cable_work);
- 	cancel_delayed_work_sync(&chg->limit_work);
- 
--	mutex_lock(&chg->lock);
+ 	mutex_lock(&chg->lock);
 -	if (!sm5713_chg_read(chg, SM5713_CHG_WDTCNTL, &val)) {
 -		chg->wdtcntl_saved = val;
 -		chg->wdtcntl_saved_valid = true;
 -		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
 -				       SM5713_CHG_WDTCNTL_EN, 0);
--	}
--	mutex_unlock(&chg->lock);
--
++	WRITE_ONCE(chg->suspended, true);
++	ret = __sm5713_chg_torch_off(chg);
++	if (ret) {
++		WRITE_ONCE(chg->suspended, false);
++		schedule_delayed_work(&chg->torch_work, SM5713_TORCH_POLL);
+ 	}
+ 	mutex_unlock(&chg->lock);
++	if (ret)
++		return ret;
++	cancel_delayed_work_sync(&chg->torch_work);
++	cancel_delayed_work_sync(&chg->wdt_work);
++	cancel_delayed_work_sync(&chg->cable_work);
++	cancel_delayed_work_sync(&chg->limit_work);
+ 
  	return 0;
  }
+@@ -801,19 +1139,11 @@ static int sm5713_chg_resume(struct device *dev)
+ {
+ 	struct sm5713_charger *chg = dev_get_drvdata(dev);
  
-@@ -803,17 +821,7 @@ static int sm5713_chg_resume(struct device *dev)
- 
- 	chg->suspended = false;
- 
--	mutex_lock(&chg->lock);
+-	chg->suspended = false;
+-
+ 	mutex_lock(&chg->lock);
 -	if (chg->wdtcntl_saved_valid) {
 -		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
 -				       SM5713_CHG_WDTCNTL_EN,
@@ -813,13 +1956,208 @@ index 59c4fb629..763175798 100644
 -				       SM5713_CHG_WDTCNTL_EN);
 -		chg->wdtcntl_saved_valid = false;
 -	}
--	mutex_unlock(&chg->lock);
--
++	WRITE_ONCE(chg->suspended, false);
+ 	mutex_unlock(&chg->lock);
+ 
 -	schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
 +	schedule_delayed_work(&chg->wdt_work, 0);
  	schedule_delayed_work(&chg->limit_work, SM5713_CHG_CABLE_PERIOD);
  
  	return 0;
+@@ -822,13 +1152,30 @@ static int sm5713_chg_resume(struct device *dev)
+ static DEFINE_SIMPLE_DEV_PM_OPS(sm5713_chg_pm_ops, sm5713_chg_suspend,
+ 				sm5713_chg_resume);
+ 
+-static void sm5713_chg_remove(struct i2c_client *client)
++static void sm5713_chg_shutdown(struct i2c_client *client)
+ {
+ 	struct sm5713_charger *chg = i2c_get_clientdata(client);
+ 
+-	cancel_delayed_work_sync(&chg->cable_work);
++	mutex_lock(&chg->lock);
++	WRITE_ONCE(chg->suspended, true);
++	__sm5713_chg_torch_off(chg);
++	mutex_unlock(&chg->lock);
++	cancel_delayed_work_sync(&chg->torch_work);
+ 	cancel_delayed_work_sync(&chg->wdt_work);
++	cancel_delayed_work_sync(&chg->cable_work);
+ 	cancel_delayed_work_sync(&chg->limit_work);
++}
++
++static void sm5713_chg_remove(struct i2c_client *client)
++{
++	struct sm5713_charger *chg = i2c_get_clientdata(client);
++
++	debugfs_remove(chg->otg_debugfs);
++	sm5713_chg_shutdown(client);
++	if (chg->torch_registered) {
++		devm_led_classdev_unregister(chg->dev, &chg->torch);
++		chg->torch_registered = false;
++	}
+ 
+ 	if (chg->muic)
+ 		power_supply_put(chg->muic);
+@@ -854,6 +1201,7 @@ static struct i2c_driver sm5713_chg_driver = {
+ 	},
+ 	.probe = sm5713_chg_probe,
+ 	.remove = sm5713_chg_remove,
++	.shutdown = sm5713_chg_shutdown,
+ 	.id_table = sm5713_chg_i2c_id,
+ };
+ module_i2c_driver(sm5713_chg_driver);
+diff --git a/drivers/power/supply/sm5713_fuelgauge.c b/drivers/power/supply/sm5713_fuelgauge.c
+index 80f3ee835..e7d6f5c85 100644
+--- a/drivers/power/supply/sm5713_fuelgauge.c
++++ b/drivers/power/supply/sm5713_fuelgauge.c
+@@ -14,12 +14,15 @@
+  * verified on hardware by reading VBAT/SoC/temperature.
+  */
+ 
++#include <linux/bitfield.h>
+ #include <linux/bitops.h>
+ #include <linux/i2c.h>
+ #include <linux/module.h>
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ 
++#include "sm5713-thermistor.h"
++
+ /* Fuel gauge registers (SM5713_FG_REG_* in the vendor header) */
+ #define SM5713_FG_DEVICE_ID	0x00
+ #define SM5713_FG_SOC		0x05
+@@ -27,6 +30,7 @@
+ #define SM5713_FG_VBAT		0x07
+ #define SM5713_FG_CURRENT	0x08
+ #define SM5713_FG_TEMPERATURE	0x09
++#define SM5713_FG_SOC_CYCLE	0x0a
+ #define SM5713_FG_VSYS		0x0b
+ 
+ /* Masks and fixed-point scales */
+@@ -40,15 +44,14 @@ struct sm5713_fg {
+ 	struct device *dev;
+ 	struct regmap *regmap;
+ 	struct power_supply *battery;
++	struct sm5713_thermistor thermistor;
+ };
+ 
+-/*
+- * Voltage and current share a scale of 1000/2048 per LSB, i.e. 0.488 mV and
+- * 0.488 mA respectively.
+- */
++/* Convert directly to microvolts/microamps without intermediate rounding. */
+ static int sm5713_fg_scale(u32 raw)
+ {
+-	return DIV_ROUND_CLOSEST((raw & SM5713_FG_VAL_MASK) * 1000, 2048);
++	return DIV_ROUND_CLOSEST_ULL((u64)(raw & SM5713_FG_VAL_MASK) *
++				     1000000, 2048);
+ }
+ 
+ static int sm5713_fg_read_soc(struct sm5713_fg *fg, int *decipercent)
+@@ -104,13 +107,30 @@ static int sm5713_fg_get_property(struct power_supply *psy,
+ 		ret = sm5713_fg_read_soc(fg, &value);
+ 		if (ret)
+ 			return ret;
+-		val->intval = value / 10;
++		val->intval = clamp(value / 10, 0, 100);
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 		ret = regmap_read(fg->regmap, SM5713_FG_VBAT, &reg);
+ 		if (ret)
+ 			return ret;
+-		val->intval = sm5713_fg_scale(reg) * 1000;
++		val->intval = sm5713_fg_scale(reg);
++		return 0;
++	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
++		ret = regmap_read(fg->regmap, SM5713_FG_OCV, &reg);
++		if (ret)
++			return ret;
++		/* Vendor OCV uses 15 magnitude bits, unlike VBAT. */
++		val->intval = DIV_ROUND_CLOSEST_ULL((u64)(reg & 0x7fff) *
++						     1000000, 2048);
++		return 0;
++	case POWER_SUPPLY_PROP_CYCLE_COUNT:
++		ret = regmap_read(fg->regmap, SM5713_FG_SOC_CYCLE, &reg);
++		if (ret)
++			return ret;
++		val->intval = reg & 0x03ff;
++		return 0;
++	case POWER_SUPPLY_PROP_TECHNOLOGY:
++		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 		ret = regmap_read(fg->regmap, SM5713_FG_CURRENT, &reg);
+@@ -119,10 +139,13 @@ static int sm5713_fg_get_property(struct power_supply *psy,
+ 		value = sm5713_fg_scale(reg);
+ 		if (reg & SM5713_FG_SIGN)
+ 			value = -value;
+-		val->intval = value * 1000;
++		val->intval = value;
+ 		return 0;
+ 	case POWER_SUPPLY_PROP_TEMP:
+-		ret = sm5713_fg_read_temp(fg, &value);
++		if (fg->thermistor.channel)
++			ret = sm5713_thermistor_read(&fg->thermistor, &value);
++		else
++			ret = sm5713_fg_read_temp(fg, &value);
+ 		if (ret)
+ 			return ret;
+ 		val->intval = value;
+@@ -132,10 +155,33 @@ static int sm5713_fg_get_property(struct power_supply *psy,
+ 	}
+ }
+ 
++/* Internal gauge temperature, not the battery-pack thermistor. */
++static ssize_t gauge_temp_show(struct device *dev,
++			       struct device_attribute *attr, char *buf)
++{
++	struct sm5713_fg *fg = dev_get_drvdata(dev);
++	int value, ret;
++
++	ret = sm5713_fg_read_temp(fg, &value);
++	if (ret)
++		return ret;
++	return sysfs_emit(buf, "%d\n", value);
++}
++static DEVICE_ATTR_RO(gauge_temp);
++
++static struct attribute *sm5713_fg_attrs[] = {
++	&dev_attr_gauge_temp.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(sm5713_fg);
++
+ static enum power_supply_property sm5713_fg_props[] = {
+ 	POWER_SUPPLY_PROP_PRESENT,
+ 	POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_VOLTAGE_OCV,
++	POWER_SUPPLY_PROP_CYCLE_COUNT,
++	POWER_SUPPLY_PROP_TECHNOLOGY,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW,
+ 	POWER_SUPPLY_PROP_TEMP,
+ };
+@@ -184,7 +230,13 @@ static int sm5713_fg_probe(struct i2c_client *client)
+ 	if (id == 0 || id == 0xff || id == 0xffff)
+ 		return dev_err_probe(dev, -ENODEV, "bad device ID 0x%x\n", id);
+ 
++	ret = sm5713_thermistor_init(dev, &fg->thermistor, "battery-temp");
++	if (ret)
++		return dev_err_probe(dev, ret, "battery thermistor\n");
++
++	i2c_set_clientdata(client, fg);
+ 	psy_cfg.drv_data = fg;
++	psy_cfg.fwnode = dev_fwnode(dev);
+ 	fg->battery = devm_power_supply_register(dev, &sm5713_fg_desc, &psy_cfg);
+ 	if (IS_ERR(fg->battery))
+ 		return dev_err_probe(dev, PTR_ERR(fg->battery),
+@@ -211,6 +263,7 @@ static struct i2c_driver sm5713_fg_driver = {
+ 	.driver = {
+ 		.name		= "sm5713-fuelgauge",
+ 		.of_match_table	= sm5713_fg_of_match,
++		.dev_groups	= sm5713_fg_groups,
+ 	},
+ 	.probe		= sm5713_fg_probe,
+ 	.id_table	= sm5713_fg_i2c_id,
 diff --git a/drivers/power/supply/sm5713_muic.c b/drivers/power/supply/sm5713_muic.c
 index 235c9ee95..9fcc9dcd4 100644
 --- a/drivers/power/supply/sm5713_muic.c
@@ -3187,3 +4525,18 @@ index 33a86f112..19ce0490e 100644
  	if (w->netdev) {
  		rtnl_lock();
  		wiphy_lock(w->wiphy);
+diff --git a/include/dt-bindings/clock/samsung,exynos9610-cmu.h b/include/dt-bindings/clock/samsung,exynos9610-cmu.h
+index 5ca1e69e2..9ee90892d 100644
+--- a/include/dt-bindings/clock/samsung,exynos9610-cmu.h
++++ b/include/dt-bindings/clock/samsung,exynos9610-cmu.h
+@@ -168,7 +168,9 @@
+ #define CLK_CMGP_DIV_I2C		6
+ #define CLK_CMGP_DIV_USI00		7
+ #define CLK_CMGP_DIV_ADC		8
+-#define CLK_CMGP_NR_CLKS		9
++#define CLK_CMGP_MUX_ADC		9
++#define CLK_CMGP_QCH_ADC_S0		10
++#define CLK_CMGP_NR_CLKS		11
+ 
+ /* CMU_FSYS */
+ #define CLK_FSYS_MOUT_BUS_USER		1
