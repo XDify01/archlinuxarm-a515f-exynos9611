@@ -35,8 +35,6 @@ sudo chmod 755 "$ROOT"
 sudo rsync -a --chown=0:0 rootfs-overlay/ "$ROOT/"
 [[ $ENABLE_ZRAM == yes ]] || sudo rm -f "$ROOT/etc/systemd/zram-generator.conf"
 [[ $ANDROID_RUNTIME == droidloom ]] || sudo rm -f "$ROOT/etc/pacman.d/droidloom.conf"
-# Reuse the exact upstream touch workaround already tested on this hardware.
-sudo install -Dm755 "$REF/rootfs/etc/local.d/a51-touch.start" "$ROOT/usr/lib/a51/touch-init"
 sudo install -d "$ROOT/root/.a51-packages"
 for pair in 'base packages-base' 'plasma packages-plasma' 'optional packages-optional'; do
   read -r a b <<< "$pair"; sudo install -m644 "configs/$b.txt" "$ROOT/root/.a51-packages/$a"

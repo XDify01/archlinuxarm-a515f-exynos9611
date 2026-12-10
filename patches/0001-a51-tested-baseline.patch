@@ -1,5 +1,5 @@
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..7c3b30709 100644
+index 9b3e3d42e..230768cdc 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 @@ -191,8 +191,7 @@ memory@80000000 {
@@ -39,6 +39,15 @@ index 9b3e3d42e..7c3b30709 100644
  		/*
  		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
  		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
+@@ -277,7 +296,7 @@ wifibt_mem: wifibt@c9000000 {
+ 		cma_reserved: linux,cma {
+ 			compatible = "shared-dma-pool";
+ 			reusable;
+-			size = <0x4000000>;
++			size = <0x10000000>;
+ 			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
+ 			alloc-ranges = <0x0 0x80000000 0x80000000>;
+ 			linux,cma-default;
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 index b8cbd8cee..fbe2de1f1 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
@@ -244,6 +253,399 @@ index 9ac1a9670..855e4ff17 100644
  	if (IS_ERR(ctx->reset_gpio))
  		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
  				     "failed to get the reset GPIO\n");
+diff --git a/drivers/input/touchscreen/melfas_mss100.c b/drivers/input/touchscreen/melfas_mss100.c
+index 88ed1b24e..1c0baced7 100644
+--- a/drivers/input/touchscreen/melfas_mss100.c
++++ b/drivers/input/touchscreen/melfas_mss100.c
+@@ -9,11 +9,8 @@
+  * DOWNSTREAM_READONLY/drivers/input/touchscreen/melfas/mss100/
+  * (melfas_mss100.c, melfas_mss100_reg.h).
+  *
+- * This is the read-only bring-up stage: it powers the panel rail, waits for
+- * the controller and reads its identification.  It deliberately does not
+- * request the interrupt or register an input device yet, so that "does the
+- * chip answer at all" is answered separately from "is the event decoding
+- * right".
++ * Disable display synchronization and drain controller alerts in the driver.
++ * The A51 uses a single polling worker for events and recovery.
+  */
+ 
+ #include <linux/delay.h>
+@@ -21,6 +18,8 @@
+ #include <linux/input.h>
+ #include <linux/input/mt.h>
+ #include <linux/module.h>
++#include <linux/jiffies.h>
++#include <linux/workqueue.h>
+ #include <linux/regulator/consumer.h>
+ 
+ /* MIP pages and INFO offsets (MIP_R0_*, MIP_R1_INFO_* in the vendor header) */
+@@ -32,6 +31,12 @@
+ #define MSS100_R0_EVENT			0x02
+ #define MSS100_EVENT_PACKET_INFO	0x10
+ #define MSS100_EVENT_PACKET_DATA	0x11
++#define MSS100_R0_CTRL			0x06
++#define MSS100_CTRL_DISPLAY_SYNC	0x34
++#define MSS100_ALERT			0x80
++#define MSS100_HEALTH_MS		1000
++#define MSS100_ERROR_LIMIT		3
++#define MSS100_RESOLUTION		17
+ 
+ #define MSS100_EVENT_FORMAT_16BYTE	0x01
+ #define MSS100_EVENT_SIZE		16
+@@ -60,6 +65,9 @@ struct mss100 {
+ 	bool slots[MSS100_MAX_FINGERS];
+ 	struct delayed_work poll;
+ 	bool suspended;
++	bool recover;
++	unsigned int errors;
++	unsigned long next_health;
+ };
+ 
+ /**
+@@ -81,7 +89,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+ 		ret = i2c_master_send(ts->client, cmd, sizeof(cmd));
+ 		if (ret == sizeof(cmd))
+ 			break;
+-		dev_warn(ts->dev, "command %#x/%#x failed: %d\n", page,
++		dev_warn_ratelimited(ts->dev, "command %#x/%#x failed: %d\n", page,
+ 			 offset, ret);
+ 		usleep_range(1000, 2000);
+ 	}
+@@ -92,7 +100,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+ 		ret = i2c_master_recv(ts->client, buf, len);
+ 		if (ret == len)
+ 			return 0;
+-		dev_warn(ts->dev, "read %#x/%#x failed: %d\n", page, offset,
++		dev_warn_ratelimited(ts->dev, "read %#x/%#x failed: %d\n", page, offset,
+ 			 ret);
+ 		usleep_range(1000, 2000);
+ 	}
+@@ -100,44 +108,94 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+ 	return ret < 0 ? ret : -EIO;
+ }
+ 
+-/**
+- * mss100_irq() - threaded interrupt: read one event packet and report it
+- * @irq: interrupt number
+- * @dev_id: controller state
+- *
+- * The packet is a single info byte followed by event_size * fingers bytes of
+- * events; the info byte's low 7 bits count events when bit 7 is clear, and
+- * bit 7 marks an alert rather than touch data.
+- */
+-static void mss100_poll(struct work_struct *work);
++/* Only the polling worker accesses these registers after probe. */
++static int mss100_drain_alerts(struct mss100 *ts)
++{
++	u8 info, packet[16];
++	int ret, i;
++
++	for (i = 0; i < 10; i++) {
++		ret = mss100_read(ts, MSS100_R0_EVENT,
++				  MSS100_EVENT_PACKET_INFO, &info, 1);
++		if (ret)
++			return ret;
++		if (!(info & MSS100_ALERT))
++			return 0;
++		ret = mss100_read(ts, MSS100_R0_EVENT,
++				  MSS100_EVENT_PACKET_DATA, packet,
++				  clamp_t(unsigned int, info & 0x7f, 1, 16));
++		if (ret)
++			return ret;
++		msleep(50);
++	}
++	return -EAGAIN;
++}
+ 
+-static irqreturn_t mss100_irq(int irq, void *dev_id)
++static void mss100_release_all(struct mss100 *ts)
+ {
+-	struct mss100 *ts = dev_id;
++	int i;
++
++	for (i = 0; i < MSS100_MAX_FINGERS; i++) {
++		input_mt_slot(ts->input, i);
++		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
++		ts->slots[i] = false;
++	}
++	input_mt_sync_frame(ts->input);
++	input_sync(ts->input);
++}
++
++/* Reproduce the verified touch-init sequence, once per recovery attempt. */
++static int mss100_restore(struct mss100 *ts)
++{
++	u8 cmd[] = { MSS100_R0_CTRL, MSS100_CTRL_DISPLAY_SYNC, 0 };
++	u8 sync;
++	int ret;
+ 
+-	mss100_poll(&ts->poll.work);
+-	return IRQ_HANDLED;
++	mss100_release_all(ts);
++	ret = mss100_drain_alerts(ts);
++	if (ret && ret != -EAGAIN)
++		return ret;
++	ret = i2c_master_send(ts->client, cmd, sizeof(cmd));
++	if (ret != sizeof(cmd))
++		return ret < 0 ? ret : -EIO;
++	msleep(500);
++	ret = mss100_drain_alerts(ts);
++	if (ret)
++		return ret;
++	ret = mss100_read(ts, MSS100_R0_CTRL, MSS100_CTRL_DISPLAY_SYNC,
++			  &sync, 1);
++	if (ret)
++		return ret;
++	return sync ? -EAGAIN : 0;
+ }
+ 
+-static void mss100_poll(struct work_struct *work)
++static int mss100_poll(struct mss100 *ts)
+ {
+-	struct mss100 *ts = container_of(work, struct mss100, poll.work);
+ 	u8 info, packet[MSS100_EVENT_SIZE * MSS100_MAX_FINGERS];
+ 	unsigned int count, i;
++	int ret;
+ 
+-	if (mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_INFO, &info, 1))
+-		return;
+-
+-	if (info & 0x80)
+-		return;	/* alert packet, not touch data */
++	ret = mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_INFO,
++			  &info, 1);
++	if (ret)
++		return ret;
++
++	if (info & MSS100_ALERT) {
++		ret = mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_DATA,
++				  packet, clamp_t(unsigned int, info & 0x7f, 1, 16));
++		/* Check sync promptly after consuming a controller alert. */
++		ts->next_health = jiffies;
++		return ret;
++	}
+ 
+ 	count = info & 0x7f;
+ 	if (!count || count > MSS100_MAX_FINGERS)
+-		return;
++		return 0;
+ 
+-	if (mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_DATA, packet,
+-			count * MSS100_EVENT_SIZE))
+-		return;
++	ret = mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_DATA,
++			  packet, count * MSS100_EVENT_SIZE);
++	if (ret)
++		return ret;
+ 
+ 	for (i = 0; i < count; i++) {
+ 		const u8 *ev = &packet[i * MSS100_EVENT_SIZE];
+@@ -160,9 +218,9 @@ static void mss100_poll(struct work_struct *work)
+ 
+ 		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
+ 		input_report_abs(ts->input, ABS_MT_POSITION_X,
+-				 x * MSS100_PANEL_X / MSS100_ABS_MAX);
++				 min(x * MSS100_PANEL_X / MSS100_ABS_MAX, MSS100_PANEL_X - 1U));
+ 		input_report_abs(ts->input, ABS_MT_POSITION_Y,
+-				 y * MSS100_PANEL_Y / MSS100_ABS_MAX);
++				 min(y * MSS100_PANEL_Y / MSS100_ABS_MAX, MSS100_PANEL_Y - 1U));
+ 		input_report_abs(ts->input, ABS_MT_PRESSURE, ev[6] & 0x3f);
+ 		input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR, ev[4]);
+ 		input_report_abs(ts->input, ABS_MT_TOUCH_MINOR, ev[5]);
+@@ -171,42 +229,65 @@ static void mss100_poll(struct work_struct *work)
+ 
+ 	input_mt_sync_frame(ts->input);
+ 	input_sync(ts->input);
++	return 0;
+ }
+ 
+-/*
+- * The GPIO banks do not expose an interrupt domain on this SoC, so the
+- * controller is polled instead of using its attention line.  Reading the
+- * packet info byte is cheap and 10 ms matches a 100 Hz touch scan.
+- */
++static void mss100_handle_events(struct mss100 *ts)
++{
++	if (mss100_poll(ts)) {
++		if (++ts->errors >= MSS100_ERROR_LIMIT)
++			ts->recover = true;
++	} else {
++		ts->errors = 0;
++	}
++}
++
++/* Poll events on A51 and check display sync even if no events arrive. */
+ static void mss100_poll_work(struct work_struct *work)
+ {
+ 	struct mss100 *ts = container_of(to_delayed_work(work),
+ 					 struct mss100, poll);
++	unsigned int delay = 10;
++	u8 sync;
++	int ret;
+ 
+-	/* The I2C bus is suspended; resuming schedules this again. */
+-	if (ts->suspended)
++	if (READ_ONCE(ts->suspended))
+ 		return;
+ 
+-	mss100_poll(&ts->poll.work);
+-	schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
++	if (!ts->recover && time_after_eq(jiffies, ts->next_health)) {
++		ret = mss100_read(ts, MSS100_R0_CTRL, MSS100_CTRL_DISPLAY_SYNC,
++				  &sync, 1);
++		ts->next_health = jiffies + msecs_to_jiffies(MSS100_HEALTH_MS);
++		if (!ret && sync)
++			ts->recover = true;
++	}
++
++	if (ts->recover) {
++		ret = mss100_restore(ts);
++		if (ret) {
++			dev_warn_ratelimited(ts->dev, "touch recovery failed: %d\n", ret);
++			delay = MSS100_HEALTH_MS;
++		} else {
++			ts->recover = false;
++			ts->errors = 0;
++			ts->next_health = jiffies + msecs_to_jiffies(MSS100_HEALTH_MS);
++			dev_info(ts->dev, "display sync off; touch reporting restored\n");
++		}
++	} else {
++		mss100_handle_events(ts);
++	}
++
++	if (!READ_ONCE(ts->suspended))
++		schedule_delayed_work(&ts->poll, msecs_to_jiffies(delay));
+ }
+ 
+-/*
+- * System sleep: stop talking to the controller before its I2C bus goes away.
+- * Without this the poll work (or the attention interrupt) reaches the adapter
+- * after it has been suspended, which trips "Transfer while suspended" in the
+- * I2C core on every suspend and, on a real bus, can hang the resume.
+- */
+ static int mss100_suspend(struct device *dev)
+ {
+ 	struct mss100 *ts = dev_get_drvdata(dev);
+ 
+-	ts->suspended = true;
+-
+-	if (ts->client->irq > 0)
+-		disable_irq(ts->client->irq);
+-
++	WRITE_ONCE(ts->suspended, true);
+ 	cancel_delayed_work_sync(&ts->poll);
++	mss100_release_all(ts);
+ 	return 0;
+ }
+ 
+@@ -214,13 +295,9 @@ static int mss100_resume(struct device *dev)
+ {
+ 	struct mss100 *ts = dev_get_drvdata(dev);
+ 
+-	ts->suspended = false;
+-
+-	if (ts->client->irq > 0)
+-		enable_irq(ts->client->irq);
+-	else
+-		schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
+-
++	ts->recover = true;
++	WRITE_ONCE(ts->suspended, false);
++	schedule_delayed_work(&ts->poll, 0);
+ 	return 0;
+ }
+ 
+@@ -241,8 +318,9 @@ static int mss100_probe(struct i2c_client *client)
+ 	ts->client = client;
+ 	i2c_set_clientdata(client, ts);
+ 
+-	/* Initialised even in interrupt mode: suspend cancels it either way. */
++	/* Suspend and removal synchronously cancel the polling worker. */
+ 	INIT_DELAYED_WORK(&ts->poll, mss100_poll_work);
++	ts->recover = true;
+ 
+ 	ts->vdd = devm_regulator_get(&client->dev, "vdd");
+ 	if (IS_ERR(ts->vdd))
+@@ -280,8 +358,10 @@ static int mss100_probe(struct i2c_client *client)
+ 			 (int)sizeof(core), core);
+ 
+ 	ts->input = devm_input_allocate_device(&client->dev);
+-	if (!ts->input)
++	if (!ts->input) {
++		ret = -ENOMEM;
+ 		goto err_disable;
++	}
+ 
+ 	ts->input->name = "mss100";
+ 	ts->input->id.bustype = BUS_I2C;
+@@ -292,32 +372,21 @@ static int mss100_probe(struct i2c_client *client)
+ 	input_set_abs_params(ts->input, ABS_MT_PRESSURE, 0, 0x3f, 0, 0);
+ 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 0xff, 0, 0);
+ 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MINOR, 0, 0xff, 0, 0);
+-	input_mt_init_slots(ts->input, MSS100_MAX_FINGERS,
+-			    INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
++	input_abs_set_res(ts->input, ABS_MT_POSITION_X, MSS100_RESOLUTION);
++	input_abs_set_res(ts->input, ABS_MT_POSITION_Y, MSS100_RESOLUTION);
++	ret = input_mt_init_slots(ts->input, MSS100_MAX_FINGERS,
++				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
++	if (ret)
++		goto err_disable;
++	input_abs_set_res(ts->input, ABS_X, MSS100_RESOLUTION);
++	input_abs_set_res(ts->input, ABS_Y, MSS100_RESOLUTION);
+ 
+ 	ret = input_register_device(ts->input);
+ 	if (ret)
+ 		goto err_disable;
+ 
+-	/*
+-	 * Prefer the attention interrupt now that the GPA0 bank exposes its
+-	 * EINT domain; fall back to polling if the line is not described.
+-	 */
+-	if (client->irq > 0) {
+-		ret = devm_request_threaded_irq(&client->dev, client->irq, NULL,
+-						mss100_irq, IRQF_ONESHOT,
+-						"mss100", ts);
+-		if (ret) {
+-			dev_err(&client->dev, "Failed to request IRQ: %d\n", ret);
+-			goto err_disable;
+-		}
+-		dev_info(&client->dev, "Touch reporting enabled (IRQ %d)\n",
+-			 client->irq);
+-	} else {
+-		schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
+-		dev_info(&client->dev, "Touch reporting enabled (polled)\n");
+-	}
+-
++	dev_info(&client->dev, "Touch reporting enabled (polled)\n");
++	schedule_delayed_work(&ts->poll, 0);
+ 	return 0;
+ 
+ err_disable:
+@@ -325,6 +394,15 @@ static int mss100_probe(struct i2c_client *client)
+ 	return ret;
+ }
+ 
++static void mss100_remove(struct i2c_client *client)
++{
++	struct mss100 *ts = i2c_get_clientdata(client);
++
++	WRITE_ONCE(ts->suspended, true);
++	cancel_delayed_work_sync(&ts->poll);
++	regulator_disable(ts->vdd);
++}
++
+ static const struct of_device_id mss100_of_match[] = {
+ 	{ .compatible = "melfas,mss100" },
+ 	{ }
+@@ -344,6 +422,7 @@ static struct i2c_driver mss100_driver = {
+ 		.pm = pm_ptr(&mss100_pm_ops),
+ 	},
+ 	.probe = mss100_probe,
++	.remove = mss100_remove,
+ 	.id_table = mss100_i2c_id,
+ };
+ module_i2c_driver(mss100_driver);
 diff --git a/drivers/power/supply/sm5713_charger.c b/drivers/power/supply/sm5713_charger.c
 index 59c4fb629..763175798 100644
 --- a/drivers/power/supply/sm5713_charger.c

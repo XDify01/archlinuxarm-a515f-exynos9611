@@ -15,6 +15,7 @@
 /downloads/
 /backups/
 /mnt/
+/userspace/
 
 # Device dumps
 /a51-original-gpt.bin

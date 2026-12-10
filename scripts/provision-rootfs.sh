@@ -46,6 +46,7 @@ while read -r p; do
   if pacman -Si "$p" >/dev/null 2>&1; then optional+=("$p"); else printf 'Optional package not available: %s\n' "$p" >&2; fi
 done < <(read_packages /root/.a51-packages/optional)
 if ((${#optional[@]})); then "${pac[@]}" -S --needed "${optional[@]}"; fi
+python3 /usr/lib/a51/fix-mobiletaskswitcher.py
 # Generic image includes alarm:1000, which conflicts with user-chosen UID.
 if id alarm >/dev/null 2>&1; then userdel -f -r alarm; fi
 if getent group alarm >/dev/null; then groupdel alarm; fi
@@ -97,7 +98,6 @@ printf '# Root is mounted by A51 initramfs; no generic boot partition.\n' > /etc
 # Offline services only; no --now. arch-chroot prevents service starts on host.
 systemctl enable systemd-networkd.service systemd-resolved.service systemd-timesyncd.service NetworkManager.service
 systemctl disable systemd-networkd-wait-online.service || true
-systemctl enable a51-touch.service
 if [[ $ENABLE_WIFI == yes ]]; then systemctl enable a51-wifi.service; fi
 if [[ $ENABLE_GRAPHICS_DIAGNOSTICS == yes ]]; then systemctl enable seatd.service; fi
 if [[ $ENABLE_PIPEWIRE == yes ]]; then systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service; fi
