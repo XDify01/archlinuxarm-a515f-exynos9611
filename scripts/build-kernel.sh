@@ -9,6 +9,10 @@ exec 9>"$WORK/kernel.lock"; flock -n 9 || die 'Another kernel build is running'
 file "$BUSYBOX_BINARY" | grep -Eq 'ARM aarch64|ARM64' || die 'BusyBox is not AArch64'
 if readelf -l "$BUSYBOX_BINARY" | grep -q INTERP; then die 'BusyBox must be static'; fi
 # Save supplied BusyBox before building, never overwrite the old a51-phosh initramfs.
+# Preserve the original checkout (including its existing build artifacts).
+KERNEL=$(bash "$PROJECT/scripts/prepare-kernel.sh")
+DEST="$OUT/kernel-$mode"; mkdir -p "$DEST"
+rm -f "$DEST/source-inputs.sha256"
 STAGE="$KERNEL/a51-builder-$mode"
 mkdir -p "$STAGE"
 install -m755 "$BUSYBOX_BINARY" "$STAGE/busybox"
@@ -31,7 +35,6 @@ done
 grep -E '^CONFIG_LSM="([^" ]*,)?landlock(,[^" ]*)?"$' .config >/dev/null || die 'Landlock missing from active LSM default list'
 make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" -j"$JOBS" Image dtbs modules
 KREL=$(make -s ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" kernelrelease)
-DEST="$OUT/kernel-$mode"; mkdir -p "$DEST"
 install -m644 arch/arm64/boot/Image "$DEST/Image"
 install -m644 arch/arm64/boot/dts/exynos/exynos9611-a51.dtb "$DEST/exynos9611-a51.dtb"
 install -m644 .config "$DEST/config"
@@ -49,8 +52,11 @@ if [[ $mode != recovery ]]; then
   rm -rf -- "$MODSTAGE"
   cp Module.symvers "$DEST/Module.symvers"
   if [[ $mode == native && -f $OUT/kernel-loopback/Module.symvers ]]; then
+    require_kernel_inputs loopback
     [[ $KREL == "$(cat "$OUT/kernel-loopback/kernelrelease")" ]] || die 'Kernel releases differ; do not use same rootfs'
     cmp -s <(LC_ALL=C sort "$DEST/Module.symvers") <(LC_ALL=C sort "$OUT/kernel-loopback/Module.symvers") || die 'Native and loopback module symbol versions differ'
   fi
 fi
+kernel_inputs > "$DEST/source-inputs.sha256.tmp"
+mv "$DEST/source-inputs.sha256.tmp" "$DEST/source-inputs.sha256"
 log "Built $mode kernel: $KREL"

@@ -44,6 +44,10 @@ verify_revisions() {
   local name rev actual
   while read -r name rev; do
     [[ -n $name ]] || continue
+    if [[ $name == linux-a51 ]]; then
+      git -C "$KERNEL" cat-file -e "$rev^{commit}" || die "Missing upstream kernel commit $rev"
+      continue
+    fi
     actual=$(git -C "$PROJECT/$name" rev-parse HEAD)
     [[ $actual == "$rev" ]] || die "$name is $actual; expected handoff revision $rev"
     git -C "$PROJECT/$name" diff --quiet && git -C "$PROJECT/$name" diff --cached --quiet || die "$name has tracked edits; preserve/commit them and review pin before building"
@@ -54,4 +58,14 @@ check_key() {
   ssh-keygen -l -f "$SSH_PUBLIC_KEY_FILE" >/dev/null || die 'Invalid SSH public key'
   [[ $(wc -l < "$SSH_PUBLIC_KEY_FILE") -le 1 ]] || die 'Provide one public key'
   grep -Eq '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+( |$)' "$SSH_PUBLIC_KEY_FILE" || die 'Expected a plain OpenSSH public key'
+}
+
+# Source identity shared by all normal and recovery kernel artifacts.
+kernel_inputs() {
+  (cd "$PROJECT"; sha256sum configs/upstream-revisions.txt configs/kernel-a51.config patches/0001-a51-tested-baseline.patch initramfs/normal.init initramfs/normal.list scripts/build-kernel.sh scripts/prepare-kernel.sh)
+}
+require_kernel_inputs() {
+  local mode=$1
+  [[ -s $OUT/kernel-$mode/source-inputs.sha256 ]] || die "Build $mode kernel with the current builder first"
+  cmp -s <(kernel_inputs) "$OUT/kernel-$mode/source-inputs.sha256" || die "Stale $mode kernel: rebuild before packaging"
 }

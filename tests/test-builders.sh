@@ -20,9 +20,12 @@ PY
 [[ $EUID != 0 ]] || { echo 'Run fixture checks as a non-root user'; exit 1; }
 F=$(mktemp -d); trap 'rm -rf "$F"' EXIT
 mkdir -p "$F"/{scripts,configs,initramfs,firmware,output/a51-v1,work}
-cp scripts/{a51-common,build-boot,checksums}.sh "$F/scripts/"
+cp scripts/{a51-common,build-boot,checksums,build-kernel,prepare-kernel}.sh "$F/scripts/"
+mkdir -p "$F/patches"
+cp patches/0001-a51-tested-baseline.patch "$F/patches/"
+cp configs/kernel-a51.config "$F/configs/"
 cp configs/build.conf.example "$F/configs/"
-cp initramfs/normal.init "$F/initramfs/"
+cp initramfs/normal.{init,list} "$F/initramfs/"
 cd "$F"
 mkdir -p "$F/home"
 export HOME="$F/home" XDG_CONFIG_HOME="$F/home/.config"
@@ -50,12 +53,24 @@ PY
 for repo in galaxy-a51-mainline uniloader-a51; do
   git -C "$repo" add .; git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -qm fixture
 done
+# Exercise isolated kernel preparation with an intentionally dirty source checkout.
+printf 'base\n' > linux-a51/source.c
+git -C linux-a51 add source.c
+git -C linux-a51 -c user.name=test -c user.email=test@example.invalid commit -qm source
+printf 'patched\n' > linux-a51/source.c
+git -C linux-a51 diff --binary > patches/0001-a51-tested-baseline.patch
 for repo in linux-a51 galaxy-a51-mainline uniloader-a51; do printf '%s %s\n' "$repo" "$(git -C "$repo" rev-parse HEAD)"; done > configs/upstream-revisions.txt
+prepared=$(scripts/prepare-kernel.sh)
+[[ $(cat "$prepared/source.c") == patched ]]
+[[ $(cat linux-a51/source.c) == patched ]]
+[[ $(git -C linux-a51 status --short) == ' M source.c' ]]
+[[ $(scripts/prepare-kernel.sh) == "$prepared" ]]
 printf 'template' > firmware/boot-clean.img
 for mode in loopback native recovery; do
   mkdir -p "output/a51-v1/kernel-$mode"
   printf 'kernel-%s' "$mode" > "output/a51-v1/kernel-$mode/Image"
   printf 'dtb' > "output/a51-v1/kernel-$mode/exynos9611-a51.dtb"
+  (source scripts/a51-common.sh; kernel_inputs) > "output/a51-v1/kernel-$mode/source-inputs.sha256"
   scripts/build-boot.sh "$mode"
 done
 cd output/a51-v1
@@ -79,6 +94,10 @@ cp configs/upstream-revisions.txt pins.saved
 sed -i 's/^linux-a51 .*/linux-a51 0000000000000000000000000000000000000000/' configs/upstream-revisions.txt
 if scripts/build-boot.sh loopback >/dev/null 2>&1; then echo 'FAIL pin mismatch accepted'; exit 1; fi
 mv pins.saved configs/upstream-revisions.txt
+printf '\n# changed\n' >> configs/kernel-a51.config
+if scripts/build-boot.sh loopback >/dev/null 2>&1; then echo 'FAIL stale kernel accepted'; exit 1; fi
+sed -i '$d' configs/kernel-a51.config
+sed -i '$d' configs/kernel-a51.config
 truncate -s 62M output/a51-v1/kernel-loopback/Image
 if scripts/build-boot.sh loopback >/dev/null 2>&1; then echo 'FAIL oversized image accepted'; exit 1; fi
 # render the exact normal templates in both modes using actual handoff UUIDs
