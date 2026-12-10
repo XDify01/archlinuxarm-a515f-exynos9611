@@ -1,0 +1,41 @@
+# Local build configuration
+/configs/build.local.conf
+/configs/build.conf
+
+# External source repositories
+/linux-a51/
+/linux-vendor/
+/galaxy-a51-mainline/
+/uniloader-a51/
+
+# Build artifacts and working directories
+/work/
+/output/
+/firmware/
+/downloads/
+/backups/
+/mnt/
+
+# Device dumps
+/a51-original-gpt.bin
+
+# Compiled binaries and packages
+*.ko
+*.o
+*.a
+*.img
+*.pkg.tar.*
+*.pyc
+__pycache__/
+
+# Local credentials
+.env
+.env.*
+*.pem
+*.key
+*.nmconnection
+
+# Editor files
+.vscode/
+.idea/
+*.swp

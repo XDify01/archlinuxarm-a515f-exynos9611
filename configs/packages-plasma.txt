@@ -1,0 +1,4 @@
+plasma-mobile plasma-keyboard kwin plasma-workspace systemsettings kscreen
+breeze breeze-icons qqc2-desktop-style plasma-nm powerdevil plasma-pa
+polkit-kde-agent xdg-desktop-portal xdg-desktop-portal-kde
+sddm qt6-virtualkeyboard konsole dolphin foot

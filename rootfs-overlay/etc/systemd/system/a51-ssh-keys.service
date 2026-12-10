@@ -1,0 +1,9 @@
+[Unit]
+Description=Generate unique SSH host keys
+Before=sshd.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/ssh-keygen -A
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

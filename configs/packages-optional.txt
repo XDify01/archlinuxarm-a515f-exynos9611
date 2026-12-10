@@ -1,0 +1,2 @@
+# Optional applications: if absent from AArch64 repositories, report and skip.
+plasma-settings angelfish firefox kclock kalk

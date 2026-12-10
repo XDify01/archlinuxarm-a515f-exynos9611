@@ -1,0 +1,4 @@
+base sudo archlinuxarm-keyring openssh python kmod usbutils i2c-tools evtest
+iproute2 iw networkmanager wpa_supplicant mesa mesa-utils libdrm libinput
+vim git curl wget rsync htop strace e2fsprogs f2fs-tools gptfdisk dosfstools exfatprogs
+util-linux tar zstd nftables polkit upower

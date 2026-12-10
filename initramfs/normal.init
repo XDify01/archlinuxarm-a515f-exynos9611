@@ -1,0 +1,51 @@
+#!/bin/busybox sh
+# Adapted from the supplied, working A51 loopback initramfs.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t configfs configfs /sys/kernel/config
+say() { echo "A51BOOT: $*" > /dev/kmsg; echo "A51BOOT: $*"; }
+fail() { say "$*; use Download Mode and the separate recovery image"; while :; do sleep 60; done; }
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p "$G/strings/0x409" "$G/configs/c.1" "$G/functions/ecm.usb0"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo a51-mainline > "$G/strings/0x409/serialnumber"
+echo 'A51 mainline' > "$G/strings/0x409/product"
+echo 02:a5:10:00:00:01 > "$G/functions/ecm.usb0/dev_addr"
+echo 02:a5:10:00:00:02 > "$G/functions/ecm.usb0/host_addr"
+ln -s "$G/functions/ecm.usb0" "$G/configs/c.1/"
+n=0; while [ "$n" -lt 30 ] && [ -z "$(ls /sys/class/udc)" ]; do n=$((n+1)); sleep 1; done
+ls /sys/class/udc | head -n 1 > "$G/UDC" || say 'USB bind failed'
+sleep 2
+ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up || say 'usb0 failed'
+# No unauthenticated network shell during normal boot.
+find_partition() {
+  uuid=$1
+  n=0
+  while [ "$n" -lt 40 ]; do
+    for u in /sys/class/block/*/uevent; do
+      if grep -qi "^PARTUUID=$uuid$" "$u"; then
+        dev=/dev/$(sed -n 's/^DEVNAME=//p' "$u")
+        if [ -b "$dev" ]; then echo "$dev"; return 0; fi
+      fi
+    done
+    n=$((n+1)); sleep 1
+  done
+  return 1
+}
+if [ '@MODE@' = loopback ]; then
+  dev=$(find_partition '@USERDATA_UUID@') || fail 'userdata PARTUUID not found'
+  mount -t f2fs -o noatime "$dev" /data || fail 'cannot mount userdata'
+  mount -t ext4 -o loop,noatime '/data@LOOPBACK_PATH@' /newroot || fail 'cannot mount loopback root'
+  mkdir -p /newroot/data
+  mount --move /data /newroot/data || fail 'cannot move userdata'
+else
+  dev=$(find_partition '@NATIVE_UUID@') || fail 'native root PARTUUID not found'
+  mount -t ext4 -o noatime "$dev" /newroot || fail 'cannot mount native root'
+fi
+[ -x /newroot/sbin/init ] || fail 'root lacks init'
+for m in dev sys proc; do mount --move "/$m" "/newroot/$m" || fail "cannot move $m"; done
+exec switch_root /newroot /sbin/init

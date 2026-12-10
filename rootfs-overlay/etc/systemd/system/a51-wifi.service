@@ -1,0 +1,9 @@
+[Unit]
+Description=Load Exynos 9610 Wi-Fi driver
+Before=NetworkManager.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/modprobe exynos9610_wlbt
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

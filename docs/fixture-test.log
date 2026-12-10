@@ -1,0 +1,23 @@
+Syntax and baseline assertions passed
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-loopback.WkHWBp'
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-loopback.WkHWBp'
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-loopback.WkHWBp'
+cat blob/Image blob/dtb > uniLoader
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-loopback.WkHWBp'
+
+==> boot-arch-loopback: 26 bytes (limit 61865984)
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-native.j965hI'
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-native.j965hI'
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-native.j965hI'
+cat blob/Image blob/dtb > uniLoader
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-native.j965hI'
+
+==> boot-arch-native: 24 bytes (limit 61865984)
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-recovery.JRf9ps'
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-recovery.JRf9ps'
+make: Entering directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-recovery.JRf9ps'
+cat blob/Image blob/dtb > uniLoader
+make: Leaving directory '/tmp/tmp.Qaw9Z6O1w6/work/a51-v1/uniloader-recovery.JRf9ps'
+
+==> recovery-arch: 26 bytes (limit 71106560)
+PASS: four Odin tar members/payloads, checksums, username/path/revision/size guardrails, both rendered initramfs variants.

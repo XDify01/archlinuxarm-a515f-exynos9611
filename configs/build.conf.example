@@ -1,0 +1,52 @@
+# Copy to configs/build.local.conf and edit; this is trusted shell syntax.
+USERNAME=user
+USER_FULLNAME=""
+USER_UID=1000
+USER_GID=1000
+USER_SHELL=/bin/bash
+USER_PASSWORD_HASH=''  # blank: prompt on host (openssl passwd -6)
+ROOT_PASSWORD_HASH=''  # blank: lock root, use sudo
+SSH_PUBLIC_KEY_FILE="$HOME/.ssh/id_ed25519.pub"
+HOSTNAME=arch-a51
+LOCALE=en_US.UTF-8
+TIMEZONE=Asia/Jakarta
+KEYMAP=us
+AUTOLOGIN=yes
+ENABLE_SUDO=yes
+SUDO_PASSWORDLESS=no
+ENABLE_ROOT_SSH=no
+ENABLE_SSH_PASSWORD_AUTH=no
+DESKTOP=plasma-mobile
+DISPLAY_SCALE=3
+ANDROID_RUNTIME=droidloom
+ANDROID_GAPPS=yes
+ANDROID_AUTOSTART=no
+ENABLE_XWAYLAND=yes
+ENABLE_GRAPHICS_DIAGNOSTICS=yes
+ENABLE_SSH=yes
+ENABLE_USB_NETWORKING=yes
+ENABLE_WIFI=yes
+ENABLE_ZRAM=yes
+ENABLE_PIPEWIRE=yes
+# Do not disable the target pacman sandbox. QEMU may need a build-only bypass.
+BUILD_DISABLE_PACMAN_SANDBOX=yes
+# Inputs relative to repository; absolute paths also accepted.
+ROOTFS_TARBALL=downloads/ArchLinuxARM-aarch64-latest.tar.gz
+# Optional expected SHA256 (recommended if you pin your tarball).
+ROOTFS_SHA256=''
+BUSYBOX_BINARY=linux-a51/a51-phosh/busybox
+BOOT_TEMPLATE=firmware/boot-clean.img
+WIFI_FIRMWARE=firmware/mx140
+CROSS_COMPILE=aarch64-linux-gnu-
+JOBS=$(nproc)
+# Keep test image separate from the old installation.
+LOOPBACK_PATH=/arch-next/rootfs.img
+LOOPBACK_SIZE=32G
+USERDATA_PARTUUID=52444e41-494f-2044-7573-657264617461
+# For native installation, default is original userdata (NOT darwin).
+# No partitioning is done by builders. Change if you choose another partition.
+NATIVE_PARTUUID=52444e41-494f-2044-7573-657264617461
+BUILD_ROOTFS_TARBALL=yes
+BUILD_LOOPBACK_IMAGE=yes
+BUILD_ODIN_ARCHIVE=yes
+BUILD_RECOVERY_IMAGE=yes

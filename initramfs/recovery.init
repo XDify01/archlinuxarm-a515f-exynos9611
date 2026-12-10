@@ -1,0 +1,31 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/usr/bin:/bin HOME=/root TERM=linux
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /run /sys/kernel/config
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t configfs configfs /sys/kernel/config
+# Same gadget identity as the known working mainline initramfs.
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p "$G/strings/0x409" "$G/configs/c.1" "$G/functions/ecm.usb0"
+echo 0x1d6b > "$G/idVendor"
+echo 0x0104 > "$G/idProduct"
+echo a51-mainline > "$G/strings/0x409/serialnumber"
+echo 'A51 mainline' > "$G/strings/0x409/product"
+echo 02:a5:10:00:00:01 > "$G/functions/ecm.usb0/dev_addr"
+echo 02:a5:10:00:00:02 > "$G/functions/ecm.usb0/host_addr"
+ln -s "$G/functions/ecm.usb0" "$G/configs/c.1/"
+n=0; while [ "$n" -lt 30 ] && [ -z "$(ls /sys/class/udc)" ]; do n=$((n+1)); sleep 1; done
+ls /sys/class/udc | head -n1 > "$G/UDC"
+sleep 2
+ifconfig usb0 172.16.42.1 netmask 255.255.255.0 up
+# No filesystems other than RAM and virtual kernel filesystems mounted automatically.
+echo 'A51 RAM recovery - SSH root@172.16.42.1 port 2222, public key only'
+echo 'No disk changes performed. Use host cdc_ether rebind if necessary.'
+while :; do
+  /usr/bin/dropbear -F -E -s -p 172.16.42.1:2222 -r /etc/dropbear/dropbear_ed25519_host_key -P /run/dropbear.pid
+  echo 'Dropbear exited; retry in 5s'; sleep 5
+done
