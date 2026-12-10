@@ -3,6 +3,7 @@ source "$(dirname "$0")/a51-common.sh"
 for cmd in sudo arch-chroot bsdtar tar zstd openssl ssh-keygen mkfs.ext4 depmod rsync curl flock; do need "$cmd"; done
 exec 9>"$WORK/rootfs.lock"; flock -n 9 || die 'Another rootfs build is running'
 verify_revisions
+require_kernel_inputs loopback
 [[ -s $OUT/kernel-loopback/modules.tar && -s $OUT/kernel-loopback/kernelrelease ]] || die 'Run build-kernel.sh loopback first'
 [[ $BUILD_ROOTFS_TARBALL == yes || $BUILD_LOOPBACK_IMAGE == yes ]] || die 'Enable at least one output'
 if [[ $ENABLE_SSH == yes || $BUILD_RECOVERY_IMAGE == yes ]]; then check_key; fi
@@ -70,7 +71,7 @@ sudo install -d -m755 "$ROOT/data"
 # Ensure package scripts did not leave anything mounted below staging root.
 if findmnt -rn -o TARGET | grep -F "$ROOT/" >/dev/null; then die "Staging still has mounts; inspect findmnt before proceeding"; fi
 sudo cat "$ROOT/usr/share/a51-package-manifest.txt" > "$OUT/packages.txt"
-{ sha256sum "$ROOTFS_TARBALL"; cat configs/upstream-revisions.txt; printf 'kernelrelease %s\n' "$KREL"; } > "$OUT/sources.txt"
+{ sha256sum "$ROOTFS_TARBALL"; cat configs/upstream-revisions.txt; cat "$OUT/kernel-loopback/source-inputs.sha256"; printf 'kernelrelease %s\n' "$KREL"; } > "$OUT/sources.txt"
 if [[ $BUILD_ROOTFS_TARBALL == yes ]]; then
   sudo tar --numeric-owner --acls --xattrs --xattrs-include='*' --sparse -C "$ROOT" -cf - . | zstd -T0 -10 -o "$OUT/arch-a51-rootfs.tar.zst.tmp" -f
   zstd -t "$OUT/arch-a51-rootfs.tar.zst.tmp"

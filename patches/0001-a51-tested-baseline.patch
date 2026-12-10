@@ -1,0 +1,2787 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+index 9b3e3d42e..7c3b30709 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+@@ -191,8 +191,7 @@ memory@80000000 {
+ 		reg = <0x0 0x80000000 0x3ab00000>,
+ 		      <0x0 0xc0000000 0x20000000>,
+ 		      <0x0 0xe1900000 0x1e700000>,
+-		      <0x8 0x80000000 0x80000000>,
+-		      <0x9 0x00000000 0x80000000>;
++		      <0x8 0x80000000 0x80000000>;
+ 	};
+ 
+ 	gpio-keys {
+@@ -234,6 +233,26 @@ reserved-memory {
+ 		#size-cells = <1>;
+ 		ranges;
+ 
++		/*
++		 * Samsung uH hypervisor (runs at EL2 below this kernel): its
++		 * code image and its early heap.  S-Boot adds both to the DT it
++		 * hands to a stock kernel, but uniLoader boots this static DT,
++		 * so they have to be listed here.  Without el2-code Linux
++		 * allocates RAM inside the hypervisor and the phone resets
++		 * silently under memory load (first hit when the low bank is
++		 * used, at about 0x86e00000).  el2-earlymem is reserved by
++		 * S-Boot as well; the kernel's own memblock data landed there.
++		 */
++		el2-earlymem@8fe600000 {
++			reg = <0x8 0xfe600000 0x1a00000>;
++			no-map;
++		};
++
++		el2-code@87000000 {
++			reg = <0x0 0x87000000 0x200000>;
++			no-map;
++		};
++
+ 		/*
+ 		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
+ 		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
+index b8cbd8cee..fbe2de1f1 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
+@@ -603,6 +603,8 @@ cpu0: cpu@0 {
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x0>;
+ 			enable-method = "psci";
++			/* Same core pair as hi3660.dtsi (DMIPS/MHz, scaled to the A73 = 1024) */
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -615,6 +617,7 @@ cpu1: cpu@1 {
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x1>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -627,6 +630,7 @@ cpu2: cpu@2 {
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x2>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -639,6 +643,7 @@ cpu3: cpu@3 {
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x3>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -651,6 +656,8 @@ cpu4: cpu@100 {
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x100>;
+ 			enable-method = "psci";
++			/* Same core pair as hi3660.dtsi (DMIPS/MHz, scaled to the A73 = 1024) */
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -663,6 +670,7 @@ cpu5: cpu@101 {
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x101>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -675,6 +683,7 @@ cpu6: cpu@102 {
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x102>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -687,6 +696,7 @@ cpu7: cpu@103 {
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x103>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 	};
+diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+index 9ac1a9670..855e4ff17 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
++++ b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+@@ -80,6 +80,13 @@ static const u16 ea8076_brightness_table[EA8076_BRIGHTNESS_MAX + 1] = {
+ 	386, 389, 393, 397, 400, 404,
+ };
+ 
++/*
++ * Take the panel over as the boot loader left it, without reset,
++ * rails or init sequence.  ea8076.inherit=0 restores the driver's own bring-up.
++ */
++static bool inherit = true;
++module_param(inherit, bool, 0444);
++
+ /**
+  * struct ea8076 - panel instance
+  * @panel: DRM panel
+@@ -107,23 +114,21 @@ static const struct {
+ 	u8 len;
+ 	u8 data[16];
+ } ea8076_init_sequence[] = {
++	/*
++	 * This A51 (lcdtype 0x800042) carries Samsung's S6E3FA9 panel, not the
++	 * EA8076: the vendor selects EA8076 only if (lcdtype & 0xc0) == 0x80.
++	 * Common settings from s6e3fa9_init() in s6e3fa9_a51_lcd_ctrl.c.
++	 */
+ 	{ 3, { 0xf0, 0x5a, 0x5a } },		/* unlock level 2 */
+-	{ 3, { 0xfc, 0x5a, 0x5a } },		/* unlock level 3 */
+ 	{ 5, { 0x2a, 0x00, 0x00, 0x04, 0x37 } },	/* column 0..1079 */
+ 	{ 5, { 0x2b, 0x00, 0x00, 0x09, 0x5f } },	/* row 0..2399 */
+-	{ 12, { 0xe9, 0x11, 0x65, 0x98, 0x96, 0x80, 0xa9, 0x12, 0x8c, 0x00, 0x1a, 0xb8 } },
+-	{ 14, { 0xe1, 0x00, 0x00, 0x02, 0x10, 0x10, 0x10, 0x00,
+-		0x00, 0x20, 0x00, 0x00, 0x01, 0x19 } },
+-	{ 2, { 0xe0, 0x01 } },			/* vsync */
+-	{ 3, { 0xe3, 0x57, 0x12 } },		/* power control */
+-	{ 2, { 0xb0, 0x03 } },
+-	{ 2, { 0xd4, 0x40 } },
+-	{ 2, { 0xb0, 0xcc } },
+-	{ 4, { 0xb9, 0x55, 0x27, 0x65 } },	/* ACL setting */
+-	{ 2, { 0xb0, 0xd7 } },
+-	{ 8, { 0xb9, 0x02, 0x61, 0x24, 0x49, 0x41, 0xff, 0x00 } },
++	{ 9, { 0xb9, 0x00, 0x00, 0x14, 0x18, 0x00, 0x00, 0x00, 0x10 } }, /* touch vsync */
++	{ 2, { 0xe5, 0x13 } },			/* error flag enable */
++	{ 4, { 0xed, 0x00, 0x4c, 0x40 } },	/* error flag setting */
++	{ 3, { 0xcc, 0x5c, 0x50 } },		/* panel crack detect */
++	{ 10, { 0xc2, 0x1b, 0x41, 0xb0, 0x0e, 0x00, 0x1e, 0x5a, 0x1e, 0x1e } }, /* partial update */
++	{ 10, { 0xc5, 0x0d, 0x10, 0x64, 0x1e, 0x15, 0x05, 0x00, 0x23, 0x50 } }, /* FFC */
+ 	{ 3, { 0xf0, 0xa5, 0xa5 } },		/* lock level 2 */
+-	{ 3, { 0xfc, 0xa5, 0xa5 } },		/* lock level 3 */
+ };
+ 
+ static int ea8076_dcs_write(struct ea8076 *ctx, const u8 *data, size_t len)
+@@ -225,6 +230,20 @@ static void ea8076_power_off(struct ea8076 *ctx)
+ 	}
+ }
+ 
++static void ea8076_log_id(struct ea8076 *ctx, const char *when)
++{
++	static const u8 reg[] = { 0xda, 0xdb, 0xdc, 0x0a };
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(reg); i++) {
++		u8 val = 0;
++		ssize_t ret = mipi_dsi_dcs_read(ctx->dsi, reg[i], &val, 1);
++
++		dev_info(&ctx->dsi->dev, "%s: read 0x%02x = 0x%02x (%zd)\n",
++			 when, reg[i], val, ret);
++	}
++}
++
+ static int ea8076_prepare(struct drm_panel *panel)
+ {
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+@@ -238,6 +257,13 @@ static int ea8076_prepare(struct drm_panel *panel)
+ 	if (ctx->prepared)
+ 		return 0;
+ 
++	ea8076_log_id(ctx, "before bring-up");
++
++	if (inherit) {
++		dev_info(&ctx->dsi->dev, "keeping the boot loader's panel state\n");
++		return 0;
++	}
++
+ 	ea8076_power_on(ctx);
+ 
+ 	ret = ea8076_dcs_write(ctx, &sleep_out, 1);
+@@ -287,7 +313,14 @@ static int ea8076_enable(struct drm_panel *panel)
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+ 	static const u8 display_on = MIPI_DCS_SET_DISPLAY_ON;
+ 
+-	if (!ctx->prepared)
++	/*
++	 * On the inherited link the panel keeps the boot loader's rails and
++	 * init sequence, but it still has to go dark when the screen is blanked:
++	 * in command mode it shows its last frame from its own memory once the
++	 * display controller stops.  DCS display on/off leaves the rails and the
++	 * init state untouched.
++	 */
++	if (!ctx->prepared && !inherit)
+ 		return 0;
+ 
+ 	return ea8076_dcs_write(ctx, &display_on, 1);
+@@ -298,7 +331,7 @@ static int ea8076_disable(struct drm_panel *panel)
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+ 	static const u8 display_off = MIPI_DCS_SET_DISPLAY_OFF;
+ 
+-	if (!ctx->prepared)
++	if (!ctx->prepared && !inherit)
+ 		return 0;
+ 
+ 	return ea8076_dcs_write(ctx, &display_off, 1);
+@@ -404,18 +437,18 @@ static int ea8076_probe(struct mipi_dsi_device *dsi)
+ 	ctx->brightness = EA8076_BRIGHTNESS_DEFAULT;
+ 
+ 	ctx->enable_gpio[0] = devm_gpiod_get_index_optional(dev, "enable", 0,
+-							    GPIOD_OUT_HIGH);
++							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->enable_gpio[0]))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[0]),
+ 				     "failed to get the 1.8 V enable GPIO\n");
+ 
+ 	ctx->enable_gpio[1] = devm_gpiod_get_index_optional(dev, "enable", 1,
+-							    GPIOD_OUT_HIGH);
++							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->enable_gpio[1]))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[1]),
+ 				     "failed to get the 3.0 V enable GPIO\n");
+ 
+-	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+ 				     "failed to get the reset GPIO\n");
+diff --git a/drivers/power/supply/sm5713_charger.c b/drivers/power/supply/sm5713_charger.c
+index 59c4fb629..763175798 100644
+--- a/drivers/power/supply/sm5713_charger.c
++++ b/drivers/power/supply/sm5713_charger.c
+@@ -61,8 +61,6 @@
+ 
+ /* WDTCNTL: writing the reset bit re-arms the charger watchdog; self-clearing */
+ #define SM5713_CHG_WDTCNTL_RESET	BIT(6)
+-/* WDTCNTL[0] enables the watchdog; bits [2:1] select its timeout */
+-#define SM5713_CHG_WDTCNTL_EN		BIT(0)
+ 
+ /*
+  * VBUSCNTL[6:0] sets the input current limit in 25 mA steps above 100 mA;
+@@ -128,6 +126,7 @@
+  *		not overwrite it from the MUIC cable type
+  * @end_threshold: battery level (percent) at which charging must stop, 0 = off
+  * @limit_active: charging is currently inhibited by @end_threshold
++ * @temp_blocked: charging is inhibited because of the battery temperature
+  * @vbus:	cached VBUS presence
+  * @charging:	cached charging state
+  * @health:	cached health
+@@ -146,13 +145,12 @@ struct sm5713_charger {
+ 	bool input_limit_user;
+ 	unsigned int end_threshold;
+ 	bool limit_active;
++	bool temp_blocked;
+ 	bool vbus;
+ 	bool charging;
+ 	int health;
+ 	bool wdt_expired;
+ 	bool suspended;
+-	bool wdtcntl_saved_valid;
+-	u32 wdtcntl_saved;
+ };
+ 
+ static int sm5713_chg_read(struct sm5713_charger *chg, u8 reg, u32 *val)
+@@ -201,6 +199,40 @@ static int sm5713_chg_refresh(struct sm5713_charger *chg)
+ /* Re-enable charging a few percent below the configured threshold. */
+ #define SM5713_CHG_LIMIT_HYSTERESIS	3
+ 
++/* Battery temperature window in 0.1 degC, same values as Samsung's A51 tree */
++#define SM5713_CHG_TEMP_MAX		500
++#define SM5713_CHG_TEMP_MAX_RESUME	480
++#define SM5713_CHG_TEMP_MIN		0
++#define SM5713_CHG_TEMP_MIN_RESUME	20
++
++/* An unreadable battery temperature counts as unsafe. */
++static void __sm5713_chg_update_temp(struct sm5713_charger *chg)
++{
++	union power_supply_propval val;
++	struct power_supply *bat;
++	int ret = -ENODEV;
++
++	bat = power_supply_get_by_name("battery");
++	if (bat) {
++		ret = power_supply_get_property(bat, POWER_SUPPLY_PROP_TEMP,
++						&val);
++		power_supply_put(bat);
++	}
++
++	if (ret)
++		chg->temp_blocked = true;
++	else if (val.intval >= SM5713_CHG_TEMP_MAX ||
++		 val.intval <= SM5713_CHG_TEMP_MIN)
++		chg->temp_blocked = true;
++	else if (val.intval <= SM5713_CHG_TEMP_MAX_RESUME &&
++		 val.intval >= SM5713_CHG_TEMP_MIN_RESUME)
++		chg->temp_blocked = false;
++
++	if (chg->temp_blocked)
++		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++				       SM5713_CHG_CNTL1_ENQ4FET, 0);
++}
++
+ /**
+  * __sm5713_chg_update_limit() - decide whether the charge limit inhibits charging
+  * @chg:	charger state, @chg->lock held
+@@ -248,6 +280,7 @@ static void sm5713_chg_limit_work(struct work_struct *work)
+ 
+ 	mutex_lock(&chg->lock);
+ 	__sm5713_chg_update_limit(chg);
++	__sm5713_chg_update_temp(chg);
+ 	mutex_unlock(&chg->lock);
+ 
+ 	if (!chg->suspended)
+@@ -271,8 +304,9 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
+ 		goto out;
+ 
+ 	__sm5713_chg_update_limit(chg);
++	__sm5713_chg_update_temp(chg);
+ 
+-	if (chg->vbus && !chg->limit_active) {
++	if (chg->vbus && !chg->limit_active && !chg->temp_blocked) {
+ 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+ 				       SM5713_CHG_CNTL1_ENQ4FET,
+ 				       SM5713_CHG_CNTL1_ENQ4FET);
+@@ -652,12 +686,14 @@ static int sm5713_chg_set_property(struct power_supply *psy,
+ 		if (chg->vbus) {
+ 			sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+ 					       SM5713_CHG_CNTL1_ENQ4FET,
+-					       chg->limit_active ? 0 :
++					       chg->limit_active ||
++					       chg->temp_blocked ? 0 :
+ 					       SM5713_CHG_CNTL1_ENQ4FET);
+ 		}
+-		dev_info(chg->dev, "charge limit %u%% (%s)\n",
++		dev_info(chg->dev, "charge limit %u%% (limit: %s, temperature: %s)\n",
+ 			 chg->end_threshold,
+-			 chg->limit_active ? "inhibit" : "allow");
++			 chg->limit_active ? "inhibit" : "allow",
++			 chg->temp_blocked ? "inhibit" : "allow");
+ 		break;
+ 	default:
+ 		ret = -EINVAL;
+@@ -763,37 +799,19 @@ static int sm5713_chg_probe(struct i2c_client *client)
+ }
+ 
+ /*
+- * System sleep.  In s2idle the kernel keeps running, so these delayed works keep
+- * firing - but the I2C adapter has been suspended and every transfer warns and
+- * fails.  Worse for charging than for the log: the charger's own watchdog stops
+- * charging if it is not re-armed (WDTCNTL[6]) and the vendor programs it for
+- * 90 s, so a suspend longer than that would silently end charging.
+- *
+- * The bus cannot be used, so the watchdog is switched off for the duration
+- * instead (WDTCNTL[0]; the vendor's WDTCNTL layout is timer index in [2:1],
+- * enable in bit 0, kick in bit 6).  The value found at suspend is put back on
+- * resume, so whatever the boot chain or another agent programmed survives, and
+- * the first kick after resume re-arms the timer anyway.
++ * System sleep.  The charger watchdog stays armed on purpose: nothing checks
++ * the battery while suspended, so charging may lapse and resumes with the
++ * first kick afterwards.
+  */
+ static int sm5713_chg_suspend(struct device *dev)
+ {
+ 	struct sm5713_charger *chg = dev_get_drvdata(dev);
+-	u32 val;
+ 
+ 	chg->suspended = true;
+ 	cancel_delayed_work_sync(&chg->wdt_work);
+ 	cancel_delayed_work_sync(&chg->cable_work);
+ 	cancel_delayed_work_sync(&chg->limit_work);
+ 
+-	mutex_lock(&chg->lock);
+-	if (!sm5713_chg_read(chg, SM5713_CHG_WDTCNTL, &val)) {
+-		chg->wdtcntl_saved = val;
+-		chg->wdtcntl_saved_valid = true;
+-		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+-				       SM5713_CHG_WDTCNTL_EN, 0);
+-	}
+-	mutex_unlock(&chg->lock);
+-
+ 	return 0;
+ }
+ 
+@@ -803,17 +821,7 @@ static int sm5713_chg_resume(struct device *dev)
+ 
+ 	chg->suspended = false;
+ 
+-	mutex_lock(&chg->lock);
+-	if (chg->wdtcntl_saved_valid) {
+-		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+-				       SM5713_CHG_WDTCNTL_EN,
+-				       chg->wdtcntl_saved &
+-				       SM5713_CHG_WDTCNTL_EN);
+-		chg->wdtcntl_saved_valid = false;
+-	}
+-	mutex_unlock(&chg->lock);
+-
+-	schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
++	schedule_delayed_work(&chg->wdt_work, 0);
+ 	schedule_delayed_work(&chg->limit_work, SM5713_CHG_CABLE_PERIOD);
+ 
+ 	return 0;
+diff --git a/drivers/power/supply/sm5713_muic.c b/drivers/power/supply/sm5713_muic.c
+index 235c9ee95..9fcc9dcd4 100644
+--- a/drivers/power/supply/sm5713_muic.c
++++ b/drivers/power/supply/sm5713_muic.c
+@@ -284,7 +284,8 @@ static const struct power_supply_desc sm5713_muic_desc = {
+ 	.num_properties	= ARRAY_SIZE(sm5713_muic_props),
+ 	.get_property	= sm5713_muic_get_property,
+ 	.property_is_writeable = sm5713_muic_property_is_writeable,
+-	.usb_types	= BIT(POWER_SUPPLY_USB_TYPE_SDP) |
++	.usb_types      = BIT(POWER_SUPPLY_USB_TYPE_UNKNOWN) |
++			  BIT(POWER_SUPPLY_USB_TYPE_SDP) |
+ 			  BIT(POWER_SUPPLY_USB_TYPE_DCP) |
+ 			  BIT(POWER_SUPPLY_USB_TYPE_CDP),
+ };
+diff --git a/drivers/soc/samsung/exynos9610-wlbt.h b/drivers/soc/samsung/exynos9610-wlbt.h
+index b86389344..82eeb4b9f 100644
+--- a/drivers/soc/samsung/exynos9610-wlbt.h
++++ b/drivers/soc/samsung/exynos9610-wlbt.h
+@@ -64,6 +64,7 @@
+ #include <linux/etherdevice.h>
+ #include <linux/inet.h>
+ #include <net/cfg80211.h>
++#include <net/regulatory.h>
+ #include <linux/slab.h>
+ 
+ /* PMU (0x11860000) - WLBT power and reset control, Exynos 9610 UM 9.6.6. */
+@@ -450,7 +451,23 @@ struct wlbt_hip4_q {
+ 
+ /* FAPI signals name this side as the sender (mlme.c:3545). */
+ #define FAPI_SENDER_PID			0xc001
++#define FAPI_MLME_GET_REQ		0x2001
++#define FAPI_MLME_GET_CFM		0x2101
++#define WLBT_MIB_PID_MAX		0xcf00
++#define WLBT_MIB_PID_COUNT		(WLBT_MIB_PID_MAX - FAPI_SENDER_PID)
++#define WLBT_MIB_RESP_MAX		64
++#define WLBT_MIB_MAX_PSIDS		3
++#define WLBT_MIB_TIMEOUT_MS		1000
++#define MIB_PSID_RSSI			0x0898
++#define MIB_PSID_TX_DATA_RATE		0x08a0
++#define MIB_PSID_RX_DATA_RATE		0x0894
++#define FAPI_MLME_DEL_SCAN_REQ		0x2006
++#define FAPI_MLME_DEL_SCAN_CFM		0x2106
++#define FAPI_MLME_SET_COUNTRY_CFM	0x2133
+ #define FAPI_MLME_ADD_SCAN_REQ		0x2005
++#define FAPI_MLME_ADD_SCAN_CFM          0x2105
++#define FAPI_MLME_SCAN_IND              0x2300
++#define FAPI_MLME_SCAN_DONE_IND         0x2301
+ #define FAPI_MLME_ADD_INFO_ELEMENTS_REQ	0x2004
+ /* The peer reads the elements named this way as the link's own description. */
+ #define FAPI_PURPOSE_ASSOCIATION_REQUEST	0x0010
+@@ -667,6 +684,31 @@ struct wlbt_trace_rec {
+ /* An SAE authentication frame is a header plus a curve point and a token. */
+ #define WLBT_SAE_FRAME			512
+ 
++#define WLBT_SCAN_FRAME_MAX IEEE80211_MAX_FRAME_LEN
++#define WLBT_SCAN_RING_SIZE 16
++#define WLBT_SCAN_CANCEL_MS 1000
++#define WLBT_SCAN_BG_TIMEOUT_MS 15000
++
++/* Association state is published under mib_lock, independently of cfg80211. */
++struct wlbt_station_link {
++	bool active;
++	u32 generation;
++	u8 bssid[ETH_ALEN];
++	unsigned long since;
++	unsigned long tx_bytes, rx_bytes, tx_packets, rx_packets;
++};
++
++/* Only accessed with mib_mutex held. */
++struct wlbt_station_cache {
++	bool valid;
++	u32 generation;
++	unsigned long expires;
++	u64 filled;
++	s8 signal;
++	struct rate_info txrate, rxrate;
++	u32 tx_failed, tx_retries;
++};
++
+ struct exynos_wlbt {
+ 	struct device *dev;
+ 	void __iomem *mbox;
+@@ -803,11 +845,39 @@ struct exynos_wlbt {
+ 	 */
+ 	struct work_struct scan_rep_work;
+ 	spinlock_t scan_rep_lock;
++	bool scan_stopping;
++	bool scan_submitting;
++	bool scan_fw_done;
++	bool scan_finishing;
++	bool scan_abort;
++	bool scan_bg_ready;
++	bool scan_rejected;
++	bool scan_quarantined;
++	bool scan_cancel_pending;
++	int scan_cancel_result;
++	struct completion scan_cancel_done;
++	/* Desired regulatory domain from cfg80211; actual firmware state is
++	 * tracked separately. Protected by scan_rep_lock, sends by w->lock.
++	 */
++	char reg_alpha2[2];
++	u16 reg_dfs;
++	bool reg_requested;
++	bool reg_applied;
++	char reg_applied_alpha2[2];
++	u16 reg_applied_dfs;
++	bool reg_pending;
++	bool reg_timed_out;
++	int reg_result;
++	struct completion reg_done;
++	u16 scan_rep_freq[WLBT_SCAN_RING_SIZE];
++	struct mutex scan_lifecycle_lock;
+ 	u8 scan_rep_head;
+ 	u8 scan_rep_tail;
+-	u16 scan_rep_len[8];
+-	s16 scan_rep_rssi[8];
+-	u8 scan_rep_frame[8][512];
++	u16 scan_rep_len[WLBT_SCAN_RING_SIZE];
++	s16 scan_rep_rssi[WLBT_SCAN_RING_SIZE];
++	u8 *scan_rep_frame[WLBT_SCAN_RING_SIZE];
++	u8 *scan_rx_frame;
++	u8 *scan_report_frame;
+ 	u8 sae_frame[WLBT_SAE_FRAME];
+ 	/* Frames waiting for delivery, in arrival order. */
+ 	u8 sae_q[8][WLBT_SAE_FRAME];
+@@ -907,13 +977,30 @@ struct exynos_wlbt {
+ 	u8 chain_probe[160];
+ 	u16 chain_probe_len;
+ 	u32 chain_probe_ref;
+-	/*
+-	 * The answer to MLME_GET: the peer's own counters are the only way to see
+-	 * why it discards a frame, since a discard is silent.
+-	 */
+-	u8 mibresp[64];
++	/* Serialize GET callers; the HIP4 drain takes only mib_lock. */
++	struct mutex mib_mutex;
++	spinlock_t mib_lock;
++	struct completion mib_done;
++	bool mib_pending;
++	bool mib_stopping;
++	bool mib_auto_blocked;
++	u16 mib_pid;
++	DECLARE_BITMAP(mib_retired, WLBT_MIB_PID_COUNT);
++	int mib_result;
++	u8 mib_reply[WLBT_MIB_RESP_MAX];
++	size_t mib_reply_len;
++	/* The last explicit debugfs query, not overwritten by station polling. */
++	u8 mibresp[WLBT_MIB_RESP_MAX];
+ 	u32 mibresp_len;
+ 	u32 mibresp_psid;
++	u8 mibresp_index;
++	struct wlbt_station_link station_link;
++	struct wlbt_station_cache station_cache;
++	/* Counter baselines, established by the first valid sample per link. */
++	u32 counter_generation;
++	u32 counter_last[2];
++	u32 counter_total[2];
++	u8 counter_valid;
+ 	u32 peer_rxind_geom[4];		/* sig_bufsz, dat_bufsz, len, head */
+ 	u32 n_rxind;
+ 	struct wlbt_stream log;
+@@ -981,6 +1068,8 @@ extern const u32 wlbt_rom_patch[];
+ void wlbt_boot(struct exynos_wlbt *w);
+ int wlbt_build_mxconf(struct exynos_wlbt *w);
+ bool wlbt_channel_passive(u16 freq);
++void wlbt_reg_notifier(struct wiphy *wiphy, struct regulatory_request *request);
++void wlbt_reg_reset(struct exynos_wlbt *w);
+ void wlbt_debugfs_init(struct exynos_wlbt *w);
+ int wlbt_download_mibs(struct exynos_wlbt *w);
+ void wlbt_dram_bsses(struct exynos_wlbt *w, struct seq_file *s);
+@@ -994,6 +1083,13 @@ void wlbt_hip4_read_limits(struct exynos_wlbt *w);
+ int wlbt_hip4_send(struct exynos_wlbt *w, bool ctrl, const void *sig, size_t sig_len, const void *data, size_t data_len);
+ void wlbt_hip4_state(struct exynos_wlbt *w);
+ u32 wlbt_load_mib(struct exynos_wlbt *w);
++int wlbt_mib_get_indexed_locked(struct exynos_wlbt *w, const u16 *psids,
++				unsigned int count, u8 index, u8 *reply, size_t *reply_len);
++int wlbt_mib_get_locked(struct exynos_wlbt *w, const u16 *psids,
++			unsigned int count, u8 *reply, size_t *reply_len);
++void wlbt_mib_stop(struct exynos_wlbt *w);
++void wlbt_station_link_up(struct exynos_wlbt *w);
++void wlbt_station_link_down(struct exynos_wlbt *w);
+ void wlbt_mib_send_slice(struct exynos_wlbt *w, const u8 *mib, size_t len);
+ int wlbt_mlme_add_scan(struct exynos_wlbt *w, u16 scan_id, struct cfg80211_scan_request *req);
+ int wlbt_power_down(struct exynos_wlbt *w);
+@@ -1071,8 +1167,7 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
+ #define WLBT_SCAN_OVERLAP	1024
+ #define WLBT_SCAN_SEEN		64
+ #define WLBT_SCAN_IE_MAX	512
+-#define WLBT_SCAN_RSSI		(-65 * 100)	/* dBm, this firmware reports none */
+-#define WLBT_SCAN_DELAY_MS	5000
++#define WLBT_SCAN_TIMEOUT_MS 15000
+ #define WLBT_DEBUGFS_OPS(_write)					\
+ 	{								\
+ 		.owner = THIS_MODULE,					\
+@@ -1106,6 +1201,7 @@ void wlbt_sae_retry_work(struct work_struct *work);
+ void wlbt_sae_work(struct work_struct *work);
+ void wlbt_scan_rep_work(struct work_struct *work);
+ void wlbt_scan_work(struct work_struct *work);
++void wlbt_scan_shutdown(struct exynos_wlbt *w);
+ void wlbt_peer_work(struct work_struct *work);
+ void wlbt_connect_work(struct work_struct *work);
+ void wlbt_peer_gone_work(struct work_struct *work);
+diff --git a/drivers/soc/samsung/wlbt-core.c b/drivers/soc/samsung/wlbt-core.c
+index b07a56041..ba914a9f6 100644
+--- a/drivers/soc/samsung/wlbt-core.c
++++ b/drivers/soc/samsung/wlbt-core.c
+@@ -738,6 +738,7 @@ static irqreturn_t wlbt_wdog_isr(int irq, void *data)
+ 	/* The vendor treats this as a firmware panic (panicmon.c).  Its recovery
+ 	 * cannot be reproduced here, so the work item only takes the link down.
+ 	 */
++	wlbt_mib_stop(w);
+ 	schedule_work(&w->peer_gone_work);
+ 
+ 	return IRQ_HANDLED;
+@@ -1134,6 +1135,9 @@ int wlbt_power_down(struct exynos_wlbt *w)
+ 	u32 val;
+ 	int ret;
+ 
++	wlbt_station_link_down(w);
++	wlbt_reg_reset(w);
++
+ 	/*
+ 	 * Mask both directions first: the peer can be mid-transfer when this is
+ 	 * called from a reboot notifier, and a line left asserted survives the
+@@ -1213,6 +1217,8 @@ void wlbt_boot(struct exynos_wlbt *w)
+ 	int ret;
+ 
+ 	mutex_lock(&w->lock);
++	wlbt_station_link_down(w);
++	wlbt_reg_reset(w);
+ 	w->state = WLBT_WAIT_CFG_REQ;
+ 	reinit_completion(&w->cfg_ack);
+ 
+@@ -1440,6 +1446,10 @@ static int wlbt_probe(struct platform_device *pdev)
+ 	mutex_init(&w->lock);
+ 	spin_lock_init(&w->hip4_lock);
+ 	init_completion(&w->cfg_ack);
++	mutex_init(&w->mib_mutex);
++	spin_lock_init(&w->mib_lock);
++	init_completion(&w->mib_done);
++	w->mib_pid = FAPI_SENDER_PID;
+ 	w->state = WLBT_IN_RESET;
+ 
+ 	w->mbox = devm_platform_ioremap_resource(pdev, 0);
+@@ -1531,6 +1541,10 @@ static void wlbt_remove(struct platform_device *pdev)
+ {
+ 	struct exynos_wlbt *w = platform_get_drvdata(pdev);
+ 
++	/* Reject new queries and wake any waiter before freeing the wiphy. */
++	wlbt_mib_stop(w);
++	mutex_lock(&w->mib_mutex);
++	mutex_unlock(&w->mib_mutex);
+ 	wlbt_unregister_wiphy(w);
+ 
+ 	mutex_lock(&w->lock);
+diff --git a/drivers/soc/samsung/wlbt-debug.c b/drivers/soc/samsung/wlbt-debug.c
+index e50b07775..e1b228d49 100644
+--- a/drivers/soc/samsung/wlbt-debug.c
++++ b/drivers/soc/samsung/wlbt-debug.c
+@@ -149,10 +149,8 @@ int wlbt_wlan_start(struct exynos_wlbt *w)
+ 	ret = wlbt_stream_write(w, &w->mgmt_out, frame, sizeof(frame));
+ 	dev_info(w->dev, "WLAN start request (%s), control block 0x%x\n",
+ 		 ret ? "written" : "failed", w->hip4_control);
+-	if (ret) {
++	if (ret)
+ 		w->hip4_started = true;
+-		wlbt_hip4_read_limits(w);
+-	}
+ 
+ 	/* A start confirmation comes back on the same channel; give the peer a
+ 	 * moment and show whatever arrives.
+@@ -166,6 +164,12 @@ int wlbt_wlan_start(struct exynos_wlbt *w)
+ 	dev_info(w->dev, "%u management message(s) after WLAN start\n",
+ 		 w->n_mgmt - before);
+ 
++	/* The peer fills in its headroom and tailroom while it handles the start
++	 * request, so they are only valid once its confirmation has arrived.
++	 */
++	if (ret)
++		wlbt_hip4_read_limits(w);
++
+ 	return ret;
+ }
+ 
+@@ -284,18 +288,9 @@ static ssize_t wlbt_debugfs_hip4(struct file *file, const char __user *buf,
+ 		goto out;
+ 	}
+ 
++	/* A raw scan bypasses cfg80211 lifecycle and regulatory checks. */
+ 	if (!strcmp(cmd, "scan")) {
+-		if (!w->hip4_started) {
+-			ret = -EINVAL;
+-			goto out;
+-		}
+-
+-		ret = wlbt_mlme_add_scan(w, 0x0100, NULL);
+-		if (ret)
+-			goto out;
+-		msleep(500);
+-		wlbt_hip4_drain(w);
+-		ret = len;
++		ret = -EOPNOTSUPP;
+ 		goto out;
+ 	}
+ 
+@@ -511,41 +506,21 @@ static ssize_t wlbt_debugfs_peek(struct file *file, const char __user *buf,
+ 	return len;
+ }
+ 
+-/*
+- * MLME_GET asks the peer for MIB values: the request body is the interface and
+- * the payload is a list of {le16 psid, u8 index count, u8 pad} entries, four
+- * bytes when no index is wanted.  The answer comes back as MLME_GET_CFM with the
+- * values appended, and it is worth having because the peer discards frames
+- * silently - its own counters are the only place a discard shows up at all.
+- */
+-static int wlbt_mib_get_send(struct exynos_wlbt *w, u16 psid)
+-{
+-	u8 sig[sizeof(struct wlbt_fapi_hdr) + 14] = { };
+-	struct wlbt_fapi_hdr hdr = { };
+-	u8 mib[4] = { };
+-
+-	hdr.id = cpu_to_le16(0x2001);
+-	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
+-	memcpy(sig, &hdr, sizeof(hdr));
+-	put_unaligned_le16(1, sig + sizeof(hdr));	/* vif 1 */
+-	put_unaligned_le16(psid, mib);			/* no indexes */
+-
+-	w->mibresp_len = 0;
+-	w->mibresp_psid = psid;
+-
+-	return wlbt_hip4_send(w, true, sig, sizeof(sig), mib, sizeof(mib));
+-}
+-
++/* Keep the result of the last explicit query separate from station polling. */
+ static int wlbt_mib_show(struct seq_file *s, void *unused)
+ {
+ 	struct exynos_wlbt *w = s->private;
+ 	u32 i;
+ 
+-	seq_printf(s, "psid %04x len %u:", w->mibresp_psid, w->mibresp_len);
+-	for (i = 0; i < w->mibresp_len && i < sizeof(w->mibresp); i++)
++	mutex_lock(&w->mib_mutex);
++	seq_printf(s, "psid %04x", w->mibresp_psid);
++	if (w->mibresp_index)
++		seq_printf(s, " index %u", w->mibresp_index);
++	seq_printf(s, " len %u:", w->mibresp_len);
++	for (i = 0; i < w->mibresp_len; i++)
+ 		seq_printf(s, " %02x", w->mibresp[i]);
+ 	seq_putc(s, '\n');
+-
++	mutex_unlock(&w->mib_mutex);
+ 	return 0;
+ }
+ 
+@@ -559,24 +534,42 @@ static ssize_t wlbt_mib_write(struct file *file, const char __user *buf,
+ {
+ 	struct seq_file *s = file->private_data;
+ 	struct exynos_wlbt *w = s->private;
+-	unsigned int psid;
+-	char cmd[32];
++	unsigned int psid, index = 0;
++	u16 query;
++	size_t reply_len;
++	char cmd[32], *args, *first;
+ 	int ret;
+ 
+-	if (!w->hip4_control)
+-		return -EIO;
+ 	if (len >= sizeof(cmd))
+ 		return -EINVAL;
+ 	if (copy_from_user(cmd, buf, len))
+ 		return -EFAULT;
+ 	cmd[len] = '\0';
+ 
+-	ret = kstrtouint(cmd, 16, &psid);
++	args = strim(cmd);
++	first = strsep(&args, " \t");
++	ret = kstrtouint(first, 16, &psid);
+ 	if (ret)
+ 		return ret;
+-	if (wlbt_mib_get_send(w, psid))
+-		return -EIO;
++	if (psid > U16_MAX)
++		return -EINVAL;
++	if (args) {
++		ret = kstrtouint(skip_spaces(args), 10, &index);
++		if (ret || index >= 64)
++			return -EINVAL;
++	}
++	query = psid;
+ 
++	mutex_lock(&w->mib_mutex);
++	w->mibresp_psid = psid;
++	w->mibresp_index = index;
++	w->mibresp_len = 0;
++	ret = wlbt_mib_get_indexed_locked(w, &query, 1, index, w->mibresp, &reply_len);
++	if (!ret)
++		w->mibresp_len = reply_len;
++	mutex_unlock(&w->mib_mutex);
++	if (ret)
++		return ret;
+ 	return len;
+ }
+ 
+diff --git a/drivers/soc/samsung/wlbt-hip4.c b/drivers/soc/samsung/wlbt-hip4.c
+index be3ba3392..624f9ccf8 100644
+--- a/drivers/soc/samsung/wlbt-hip4.c
++++ b/drivers/soc/samsung/wlbt-hip4.c
+@@ -421,28 +421,54 @@ bool wlbt_channel_passive(u16 freq)
+ 	return freq >= 5260 && freq <= 5720;
+ }
+ 
++static bool wlbt_scan_channel_passive(const struct ieee80211_channel *ch,
++				      bool passive_only)
++{
++	return passive_only || wlbt_channel_passive(ch->center_freq) ||
++	       (ch->flags & (IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR));
++}
++
+ int wlbt_mlme_add_scan(struct exynos_wlbt *w, u16 scan_id,
+ 			      struct cfg80211_scan_request *req)
+ {
+ 	static const u8 scan_mac[6] = { 0x8c, 0x77, 0x12, 0xaa, 0xbb, 0xcc };
+ 	u8 sig[sizeof(struct wlbt_fapi_hdr) + 26];
+-	u8 dat[2 + 19 + 7 + 3 * (ARRAY_SIZE(wlbt_2ghz_channels) +
++	u8 dat[2 + IEEE80211_MAX_SSID_LEN + 19 + 7 + 3 * (ARRAY_SIZE(wlbt_2ghz_channels) +
+ 				 ARRAY_SIZE(wlbt_5ghz_channels))];
+ 	struct wlbt_fapi_hdr hdr = { };
+ 	unsigned int i, n = 0, n_chan = 0;
+ 	u8 *c;
++	bool associated = READ_ONCE(w->connected);
++
++	if (!req || !req->n_channels || req->n_channels >
++	    ARRAY_SIZE(wlbt_2ghz_channels) + ARRAY_SIZE(wlbt_5ghz_channels) ||
++	    req->n_ssids > 1)
++		return -EINVAL;
+ 
+ 	/* Body: interface 0 for a scan, because a scan is not tied to a vif. */
+ 	memset(sig, 0, sizeof(sig));
+ 	put_unaligned_le16(0, sig + sizeof(hdr) + 0);
+ 	put_unaligned_le16(scan_id, sig + sizeof(hdr) + 2);
+-	put_unaligned_le16(2, sig + sizeof(hdr) + 4);	/* full scan */
+-	memcpy(sig + sizeof(hdr) + 6, scan_mac, sizeof(scan_mac));
++	/* The vendor uses SINGLE_CHANNEL_SCAN (10) for one channel.
++	 * Keep the previously tested full-scan form for unassociated scans.
++	 */
++	put_unaligned_le16(associated && req->n_channels == 1 ? 10 : 2,
++			   sig + sizeof(hdr) + 4);
++	memcpy(sig + sizeof(hdr) + 6, associated ? w->netdev->dev_addr : scan_mac,
++	       ETH_ALEN);
+ 	put_unaligned_le16(4, sig + sizeof(hdr) + 12);	/* real time results */
+ 
+-	/* Wildcard SSID: a broadcast scan always carries one. */
+-	dat[n++] = 0;
+-	dat[n++] = 0;
++	/* Zero SSIDs is passive-only. A zero-length SSID is wildcard active. */
++	if (req->n_ssids) {
++		u8 ssid_len = req->ssids[0].ssid_len;
++
++		if (ssid_len > IEEE80211_MAX_SSID_LEN)
++			return -EINVAL;
++		dat[n++] = WLAN_EID_SSID;
++		dat[n++] = ssid_len;
++		memcpy(dat + n, req->ssids[0].ssid, ssid_len);
++		n += ssid_len;
++	}
+ 
+ 	/* Scan timing element, 19 bytes, body left at zero for a plain scan. */
+ 	dat[n++] = 0xdd;
+@@ -466,39 +492,20 @@ int wlbt_mlme_add_scan(struct exynos_wlbt *w, u16 scan_id,
+ 	c[6] = 0x02;
+ 	n += 7;
+ 
+-	/*
+-	 * The supplicant names the channels it wants, and both bands can be in
+-	 * one request, so take them from the request rather than from a fixed
+-	 * list.  A request without channels means every channel this wiphy has.
++	/* Respect cfg80211's current regulatory restrictions in addition to
++	 * the hardware DFS restriction. Never probe a passive-only channel.
+ 	 */
+-	if (req && req->n_channels) {
+-		for (i = 0; i < req->n_channels; i++) {
+-			u16 freq = req->channels[i]->center_freq;
+-
+-			put_unaligned_le16(freq * 2, dat + n);
+-			dat[n + 2] = wlbt_channel_passive(freq) ? 0x01 : 0;
+-			n += 3;
+-			c[1] += 3;
+-			n_chan++;
+-		}
+-	} else {
+-		for (i = 0; i < ARRAY_SIZE(wlbt_2ghz_channels); i++) {
+-			put_unaligned_le16(wlbt_2ghz_channels[i].center_freq * 2,
+-					   dat + n);
+-			dat[n + 2] = 0;
+-			n += 3;
+-			c[1] += 3;
+-			n_chan++;
+-		}
+-		for (i = 0; i < ARRAY_SIZE(wlbt_5ghz_channels); i++) {
+-			u16 freq = wlbt_5ghz_channels[i].center_freq;
+-
+-			put_unaligned_le16(freq * 2, dat + n);
+-			dat[n + 2] = wlbt_channel_passive(freq) ? 0x01 : 0;
+-			n += 3;
+-			c[1] += 3;
+-			n_chan++;
+-		}
++	for (i = 0; i < req->n_channels; i++) {
++		struct ieee80211_channel *ch = req->channels[i];
++		u16 freq = ch->center_freq;
++
++		if (ch->flags & IEEE80211_CHAN_DISABLED)
++			continue;
++		put_unaligned_le16(freq * 2, dat + n);
++		dat[n + 2] = wlbt_scan_channel_passive(ch, !req->n_ssids) ? 1 : 0;
++		n += 3;
++		c[1] += 3;
++		n_chan++;
+ 	}
+ 
+ 	if (!n_chan)
+@@ -737,6 +744,15 @@ int wlbt_hip4_send(struct exynos_wlbt *w, bool ctrl, const void *sig,
+ 
+ 	/* The pools are shared with the drain that runs in interrupt context. */
+ 	spin_lock_irqsave(&w->hip4_lock, flags);
++	if (ctrl && ((get_unaligned_le16(sig) == FAPI_MLME_GET_REQ &&
++	    (READ_ONCE(w->mib_stopping) || READ_ONCE(w->peer_dead))) ||
++	    ((get_unaligned_le16(sig) == FAPI_MLME_ADD_SCAN_REQ ||
++	      get_unaligned_le16(sig) == FAPI_MLME_DEL_SCAN_REQ ||
++	      get_unaligned_le16(sig) == FAPI_MLME_SET_COUNTRY_REQ) &&
++	     (READ_ONCE(w->scan_stopping) || READ_ONCE(w->peer_dead))))) {
++		spin_unlock_irqrestore(&w->hip4_lock, flags);
++		return -ESHUTDOWN;
++	}
+ 	WRITE_ONCE(w->stall_phase, 1);
+ 	ret = wlbt_hip4_slot_get(w, ctrl, &ref);
+ 	if (ret) {
+@@ -1167,37 +1183,69 @@ static void wlbt_rx_chain(struct exynos_wlbt *w, u32 ref)
+ 	}
+ }
+ 
+-/*
+- * The answer to MLME_GET travels the way a received frame does: nothing in the
+- * segment that carries the confirmation, the values in the data area.  Keep them
+- * so a MIB counter can actually be read.
+- */
+-static void wlbt_mib_capture(struct exynos_wlbt *w, u32 ref)
++/* Copy the entire bounded payload before returning the mbulk chain to firmware. */
++static int wlbt_payload_copy(struct exynos_wlbt *w, u32 ref, u8 *dst,
++			     size_t cap, size_t *reply_len)
+ {
+-	unsigned int n;
+-	u32 len = 0;
+-
+-	for (n = 0; n < MBULK_MAX_CHAIN && len < sizeof(w->mibresp); n++) {
++	u64 base = (u64)w->hip4_ref + HIP4_RX_OFFSET;
++	u64 end = min_t(u64, base + HIP4_RX_SIZE, w->mem_size);
++	u32 seen[MBULK_MAX_CHAIN];
++	unsigned int n, i;
++	size_t len = 0;
++
++	*reply_len = 0;
++	for (n = 0; n < ARRAY_SIZE(seen); n++) {
+ 		struct wlbt_mbulk mb;
+ 		u16 l, head;
+ 
++		if (ref < base || (u64)ref + sizeof(mb) > end)
++			return -EPROTO;
++		for (i = 0; i < n; i++)
++			if (seen[i] == ref)
++				return -EPROTO;
++		seen[n] = ref;
++
+ 		memcpy_fromio(&mb, w->dram + ref, sizeof(mb));
+ 		l = le16_to_cpu(mb.len);
+ 		head = le16_to_cpu(mb.head);
+-		if (l && l <= HIP4_SLOT_SIZE - HIP4_MBULK_SIZE - head) {
+-			if (l > sizeof(w->mibresp) - len)
+-				l = sizeof(w->mibresp) - len;
+-			memcpy_fromio(w->mibresp + len,
+-				      (const u8 __iomem *)w->dram + ref +
++		if (l) {
++			if ((unsigned int)head + l > HIP4_SLOT_SIZE - HIP4_MBULK_SIZE ||
++			    (u64)ref + HIP4_MBULK_SIZE + head + l > end)
++				return -EPROTO;
++			if (l > cap - len)
++				return -EMSGSIZE;
++			memcpy_fromio(dst + len, w->dram + ref +
+ 				      HIP4_MBULK_SIZE + head, l);
+ 			len += l;
+ 		}
+-		if (!(mb.flag & MBULK_F_CHAIN))
+-			break;
++		if (!(mb.flag & MBULK_F_CHAIN)) {
++			*reply_len = len;
++			return len ? 0 : -ENODATA;
++		}
+ 		ref = le32_to_cpu(mb.chain_next_offset);
+ 	}
++	return -EPROTO;
++}
+ 
+-	w->mibresp_len = len;
++static void wlbt_mib_capture(struct exynos_wlbt *w, u32 ref,
++			     const struct wlbt_fapi_hdr *hdr,
++			     const u8 *body, size_t body_len)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	if (!w->mib_pending || le16_to_cpu(hdr->receiver_pid) != w->mib_pid)
++		goto out;
++	if (body_len < 14 || get_unaligned_le16(body) != 1) {
++		w->mib_result = -EPROTO;
++	} else {
++		w->mib_result = wlbt_payload_copy(w, ref, w->mib_reply,
++						 sizeof(w->mib_reply), &w->mib_reply_len);
++	}
++	w->mib_pending = false;
++	complete(&w->mib_done);
++out:
++	spin_unlock_irqrestore(&w->mib_lock, flags);
+ }
+ 
+ static void wlbt_rx_frame(struct exynos_wlbt *w, const void *data, size_t len)
+@@ -1336,6 +1384,58 @@ static void wlbt_rx_unitdata(struct exynos_wlbt *w, const struct wlbt_mbulk *mb,
+ 	}
+ }
+ 
++/* Control indications are consumed with hip4_lock held. Do not wait or
++ * call cfg80211 here. ADD/DEL confirmations have vif, result, scan_id;
++ * SCAN_DONE has vif, scan_id and spare fields (not a result code).
++ */
++static void wlbt_scan_control_rx(struct exynos_wlbt *w,
++				 const struct wlbt_fapi_hdr *hdr,
++				 const u8 *body, size_t body_len)
++{
++	unsigned long flags;
++	u16 id = le16_to_cpu(hdr->id), word;
++
++	if (body_len < 4 || get_unaligned_le16(body))
++		return;
++	word = get_unaligned_le16(body + 2);
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping)
++		goto out;
++	if (id == FAPI_MLME_SET_COUNTRY_CFM) {
++		if (w->reg_pending && le16_to_cpu(hdr->receiver_pid) == FAPI_SENDER_PID) {
++			w->reg_result = word ? -EIO : 0;
++			w->reg_pending = false;
++			complete(&w->reg_done);
++		}
++		goto out;
++	}
++	if (!w->scan_req)
++		goto out;
++	if (id == FAPI_MLME_SCAN_DONE_IND) {
++		if (!rx_ind_off && word == w->scan_id && !w->scan_fw_done) {
++			w->scan_fw_done = true;
++			if (!w->scan_submitting && !w->scan_finishing)
++				mod_delayed_work(system_wq, &w->scan_work, 0);
++		}
++		goto out;
++	}
++	if (body_len < 6 || le16_to_cpu(hdr->receiver_pid) != FAPI_SENDER_PID ||
++	    get_unaligned_le16(body + 4) != w->scan_id)
++		goto out;
++	if (id == FAPI_MLME_ADD_SCAN_CFM && word && !w->scan_rejected) {
++		w->scan_rejected = true;
++		if (!w->scan_submitting && !w->scan_finishing)
++			mod_delayed_work(system_wq, &w->scan_work, 0);
++	} else if (id == FAPI_MLME_DEL_SCAN_CFM && w->scan_cancel_pending) {
++		/* Vendor NOT_PRESENT means there is no scan left to delete. */
++		w->scan_cancel_result = (!word || word == 0x0031) ? 0 : -EIO;
++		w->scan_cancel_pending = false;
++		complete(&w->scan_cancel_done);
++	}
++out:
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++}
++
+ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ {
+ 	u8 *scb = wlbt_hip4_scb(w);
+@@ -1349,7 +1449,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 		struct wlbt_mbulk mb;
+ 		void *m;
+ 
+-		if (!wlbt_hip4_ref_valid(w, ref)) {
++		if (!wlbt_hip4_ref_valid(w, ref) || (u64)ref + sizeof(mb) > w->mem_size) {
+ 			dev_warn(w->dev, "HIP4 q%u[%u]: bogus ref 0x%x\n",
+ 				 q, ridx, ref);
+ 			ridx = (ridx + 1) & (HIP4_Q_LEN - 1);
+@@ -1365,7 +1465,9 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 				 le16_to_cpu(mb.sig_bufsz), le16_to_cpu(mb.len));
+ 
+ 		if (le16_to_cpu(mb.sig_bufsz) >= HIP4_SIG_RESERVED +
+-						  sizeof(struct wlbt_fapi_hdr)) {
++						  sizeof(struct wlbt_fapi_hdr) &&
++		    le16_to_cpu(mb.sig_bufsz) <= HIP4_SLOT_SIZE - HIP4_MBULK_SIZE &&
++		    (u64)ref + HIP4_MBULK_SIZE + le16_to_cpu(mb.sig_bufsz) <= w->mem_size) {
+ 			u8 body[HIP4_SIG_DUMP] = { };
+ 			size_t len = le16_to_cpu(mb.sig_bufsz) -
+ 				     HIP4_SIG_RESERVED;
+@@ -1526,56 +1628,51 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 				}
+ 			}
+ 
+-			/*
+-			 * MLME_SCAN_IND (0x2300) carries one result the peer found:
+-			 * the scan id, an rssi and the 802.11 frame, usually in a
+-			 * chained segment.  Copy that frame read-only - the segment
+-			 * stays the peer's and is released here as usual - and hand
+-			 * it to cfg80211 with the rssi the peer measured.  The scan
+-			 * sweep in wlbt_scan_collect() stays as a fallback for a peer
+-			 * that sends no indications.
+-			 */
+-			if (!rx_ind_off && le16_to_cpu(hdr.id) == 0x2300 &&
+-			    len >= sizeof(hdr) + 6) {
+-				u8 fbuf[512];
++			/* A scan indication carries a complete MPDU and channel. */
++			if (!rx_ind_off && w->wiphy &&
++			    le16_to_cpu(hdr.id) == FAPI_MLME_SCAN_IND &&
++			    len >= sizeof(hdr) + 8) {
++				u8 *frame = w->scan_rx_frame;
+ 				size_t got = 0;
+-				u16 flen = le16_to_cpu(mb.len);
+-				u16 fhead = le16_to_cpu(mb.head);
+ 				s16 rssi = (s16)get_unaligned_le16(body + 4);
++				u16 freq = get_unaligned_le16(body + 2) / 2;
++				u16 scan_id = get_unaligned_le16(body + 6);
++				unsigned long flags;
++				u8 slot, next;
+ 
+-				if (flen >= 24 && flen <= sizeof(fbuf) &&
+-				    (u64)ref + HIP4_MBULK_SIZE + fhead + flen <=
+-				    w->mem_size) {
+-					memcpy_fromio(fbuf,
+-						      w->dram + ref +
+-						      HIP4_MBULK_SIZE + fhead,
+-						      flen);
+-					got = flen;
+-				} else if (mb.flag & MBULK_F_CHAIN) {
+-					got = wlbt_mbulk_frame(w,
+-						le32_to_cpu(mb.chain_next_offset),
+-						fbuf, sizeof(fbuf));
+-				}
+-
+-				if (got >= 24 && got <= 512) {
+-					unsigned long flags;
+-					u8 slot;
+-
++				if (!wlbt_payload_copy(w, ref, frame,
++						       WLBT_SCAN_FRAME_MAX, &got) && got >= 36) {
+ 					spin_lock_irqsave(&w->scan_rep_lock, flags);
+ 					slot = w->scan_rep_head;
+-					if (((slot + 1) & 7) != w->scan_rep_tail) {
+-						memcpy(w->scan_rep_frame[slot], fbuf,
+-						       got);
+-						w->scan_rep_len[slot] = got;
+-						w->scan_rep_rssi[slot] = rssi;
+-						w->scan_rep_head = (slot + 1) & 7;
+-						schedule_work(&w->scan_rep_work);
++					next = (slot + 1) % WLBT_SCAN_RING_SIZE;
++					if (!w->scan_stopping && !w->scan_finishing &&
++					    !w->scan_fw_done && !w->scan_abort &&
++					    !w->scan_rejected && w->scan_req && scan_id == w->scan_id) {
++						if (next != w->scan_rep_tail) {
++							memcpy(w->scan_rep_frame[slot], frame, got);
++							w->scan_rep_len[slot] = got;
++							w->scan_rep_rssi[slot] = rssi;
++							w->scan_rep_freq[slot] = freq;
++							w->scan_rep_head = next;
++							if (!w->scan_submitting)
++								schedule_work(&w->scan_rep_work);
++						} else if (scan_log) {
++							dev_warn_ratelimited(w->dev, "scan: result queue full\n");
++						}
+ 					}
+-					spin_unlock_irqrestore(&w->scan_rep_lock,
+-							       flags);
++					spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++				} else if (scan_log) {
++					dev_info_ratelimited(w->dev, "scan: invalid or oversized mbulk chain\n");
+ 				}
+ 			}
+ 
++			if (w->wiphy && (le16_to_cpu(hdr.id) == FAPI_MLME_SCAN_DONE_IND ||
++					 le16_to_cpu(hdr.id) == FAPI_MLME_ADD_SCAN_CFM ||
++					 le16_to_cpu(hdr.id) == FAPI_MLME_DEL_SCAN_CFM ||
++					 le16_to_cpu(hdr.id) == FAPI_MLME_SET_COUNTRY_CFM))
++				wlbt_scan_control_rx(w, &hdr, body,
++						     len - sizeof(hdr));
++
+ 			if (rx_chain_probe && le16_to_cpu(hdr.id) == 0x230d &&
+ 			    (mb.flag & MBULK_F_CHAIN)) {
+ 				u32 nxt = le32_to_cpu(mb.chain_next_offset);
+@@ -1620,7 +1717,17 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 			 * rather than the log: this runs with the queue lock
+ 			 * held and interrupts off.
+ 			 */
+-			if ((le16_to_cpu(hdr.id) & 0xff00) == 0x2100 &&
++			if ((le16_to_cpu(hdr.id) == FAPI_MLME_ADD_SCAN_CFM ||
++			     le16_to_cpu(hdr.id) == FAPI_MLME_DEL_SCAN_CFM ||
++			     le16_to_cpu(hdr.id) == FAPI_MLME_SET_COUNTRY_CFM) &&
++			    len >= sizeof(hdr) + 4 && get_unaligned_le16(body + 2))
++				wlbt_fault_record(w, le16_to_cpu(hdr.id), body,
++						  min_t(size_t, len - sizeof(hdr), WLBT_FAULT_DATA));
++			else if ((le16_to_cpu(hdr.id) & 0xff00) == 0x2100 &&
++			    le16_to_cpu(hdr.id) != FAPI_MLME_GET_CFM &&
++			    le16_to_cpu(hdr.id) != FAPI_MLME_ADD_SCAN_CFM &&
++			    le16_to_cpu(hdr.id) != FAPI_MLME_DEL_SCAN_CFM &&
++			    le16_to_cpu(hdr.id) != FAPI_MLME_SET_COUNTRY_CFM &&
+ 			    len >= sizeof(hdr) + 2 &&
+ 			    get_unaligned_le16(body))
+ 				wlbt_fault_record(w, le16_to_cpu(hdr.id), body,
+@@ -1639,8 +1746,8 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 				schedule_work(&w->peer_work);
+ 			}
+ 
+-			if (le16_to_cpu(hdr.id) == 0x2101)
+-				wlbt_mib_capture(w, ref);
++			if (le16_to_cpu(hdr.id) == FAPI_MLME_GET_CFM)
++				wlbt_mib_capture(w, ref, &hdr, body, len - sizeof(hdr));
+ 
+ 			/* MLME_CONNECT_IND is {le16 vif, le16 result} and is the
+ 			 * only place the outcome of a join shows up.
+@@ -1741,6 +1848,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 		while (n_chain < MBULK_MAX_CHAIN && (mb.flag & MBULK_F_CHAIN)) {
+ 			struct wlbt_mbulk prev;
+ 			u32 next;
++			unsigned int j;
+ 
+ 			memcpy_fromio(&prev, w->dram + chain[n_chain - 1],
+ 				      sizeof(prev));
+@@ -1752,7 +1860,13 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 			 * that on is what makes the peer assert when it drains
+ 			 * the queue of returned segments.
+ 			 */
+-			if (!wlbt_hip4_ref_valid(w, next))
++			if (!wlbt_hip4_ref_valid(w, next) ||
++			    (u64)next + sizeof(mb) > w->mem_size)
++				break;
++			for (j = 0; j < n_chain; j++)
++				if (chain[j] == next)
++					break;
++			if (j != n_chain)
+ 				break;
+ 			memcpy_fromio(&mb, w->dram + next, sizeof(mb));
+ 			chain[n_chain++] = next;
+diff --git a/drivers/soc/samsung/wlbt-mlme.c b/drivers/soc/samsung/wlbt-mlme.c
+index 3cf914100..53b4e1d34 100644
+--- a/drivers/soc/samsung/wlbt-mlme.c
++++ b/drivers/soc/samsung/wlbt-mlme.c
+@@ -2,7 +2,9 @@
+ 
+ #include "exynos9610-wlbt.h"
+ 
+-static void wlbt_scan_report_one(struct exynos_wlbt *w, const u8 *frame, size_t len, u16 freq, s16 rssi, gfp_t gfp);
++static int wlbt_reg_sync(struct exynos_wlbt *w);
++
++static void wlbt_scan_report_one(struct exynos_wlbt *w, const u8 *frame, size_t len, u16 freq, s32 rssi, gfp_t gfp);
+ 
+ void wlbt_sae_retry_work(struct work_struct *work)
+ {
+@@ -245,18 +247,14 @@ void wlbt_peer_gone_work(struct work_struct *work)
+ 	struct exynos_wlbt *w = container_of(work, struct exynos_wlbt, peer_gone_work);
+ 	bool was_connected;
+ 
++	wlbt_mib_stop(w);
++	wlbt_scan_shutdown(w);
++
+ 	rtnl_lock();
+-	cancel_delayed_work_sync(&w->scan_work);
++
+ 	cancel_delayed_work_sync(&w->connect_work);
+ 	cancel_work_sync(&w->peer_work);
+ 
+-	if (w->scan_req) {
+-		struct cfg80211_scan_info info = { .aborted = true };
+-
+-		cfg80211_scan_done(w->scan_req, &info);
+-		w->scan_req = NULL;
+-	}
+-
+ 	was_connected = w->connected;
+ 	w->connected = false;
+ 	w->connecting = false;
+@@ -358,7 +356,7 @@ bool wlbt_bss_frame(const u8 *buf, size_t avail, size_t *frame_len,
+ }
+ 
+ static void wlbt_scan_report_one(struct exynos_wlbt *w, const u8 *frame,
+-				 size_t len, u16 freq, s16 rssi, gfp_t gfp)
++				 size_t len, u16 freq, s32 rssi, gfp_t gfp)
+ {
+ 	struct cfg80211_inform_bss data = {
+ 		.chan = ieee80211_get_channel(w->wiphy, freq),
+@@ -371,26 +369,64 @@ static void wlbt_scan_report_one(struct exynos_wlbt *w, const u8 *frame,
+ 			      freq);
+ 		return;
+ 	}
++	if (data.chan->flags & IEEE80211_CHAN_DISABLED)
++		return;
+ 
+ 	bss = cfg80211_inform_bss_frame_data(w->wiphy, &data,
+ 					     (struct ieee80211_mgmt *)frame,
+ 					     len, gfp);
+ 	if (scan_log)
+-		dev_info(w->dev, "bss %pM freq %u len %zu chan %s -> %s\n",
+-		 frame + 16, freq, len, data.chan ? "known" : "UNKNOWN",
+-		 IS_ERR(bss) ? "rejected" : "ok");
++	         dev_info(w->dev,
++                          "bss %pM freq %u len %zu signal_mbm %d chan %s -> %s\n",
++                          frame + 16, freq, len, rssi,
++                          data.chan ? "known" : "UNKNOWN",
++                          IS_ERR_OR_NULL(bss) ? "rejected" : "ok");
+ 	if (!IS_ERR_OR_NULL(bss))
+ 		cfg80211_put_bss(w->wiphy, bss);
+ }
+ 
++/* Unlike the DRAM heuristic, a scan indication supplies an exact MPDU length
++ * and channel. Validate the whole IE stream; never truncate a genuine frame.
++ */
++static bool wlbt_scan_frame_valid(const u8 *frame, size_t len)
++{
++	size_t off = 36;
++	__le16 fc;
++	bool have_ssid = false;
++
++	if (len < off || len > WLBT_SCAN_FRAME_MAX)
++		return false;
++	fc = cpu_to_le16(get_unaligned_le16(frame));
++	if ((le16_to_cpu(fc) & IEEE80211_FCTL_VERS) ||
++	    (!ieee80211_is_beacon(fc) && !ieee80211_is_probe_resp(fc)) ||
++	    !is_valid_ether_addr(frame + 10) ||
++	    !is_valid_ether_addr(frame + 16))
++		return false;
++	while (off < len) {
++		u8 n;
++
++		if (len - off < 2)
++			return false;
++		n = frame[off + 1];
++		if (n > len - off - 2)
++			return false;
++		if (frame[off] == WLAN_EID_SSID) {
++			if (n > IEEE80211_MAX_SSID_LEN || have_ssid)
++				return false;
++			have_ssid = true;
++		}
++		off += 2 + n;
++	}
++	return have_ssid;
++}
++
+ void wlbt_scan_rep_work(struct work_struct *work)
+ {
+ 	struct exynos_wlbt *w = container_of(work, struct exynos_wlbt,
+ 					     scan_rep_work);
+ 	unsigned long flags;
+-	u8 frame[512];
++	u8 *frame = w->scan_report_frame;
+ 	u16 len, freq;
+-	size_t blen;
+ 	s16 rssi;
+ 	u8 slot;
+ 
+@@ -403,63 +439,23 @@ void wlbt_scan_rep_work(struct work_struct *work)
+ 		slot = w->scan_rep_tail;
+ 		len = w->scan_rep_len[slot];
+ 		rssi = w->scan_rep_rssi[slot];
++		freq = w->scan_rep_freq[slot];
+ 		memcpy(frame, w->scan_rep_frame[slot], len);
+-		w->scan_rep_tail = (slot + 1) & 7;
++		w->scan_rep_tail = (slot + 1) % WLBT_SCAN_RING_SIZE;
+ 		spin_unlock_irqrestore(&w->scan_rep_lock, flags);
+ 
+-		if (len >= 24 && wlbt_bss_frame(frame, len, &blen, &freq))
+-			wlbt_scan_report_one(w, frame, blen, freq, rssi,
++		if (wlbt_scan_frame_valid(frame, len))
++			wlbt_scan_report_one(w, frame, len, freq, rssi * 100,
+ 					     GFP_KERNEL);
++		else if (scan_log)
++			dev_info_ratelimited(w->dev,
++				"scan_rep: rejected frame len=%u freq=%u rssi=%d\n",
++				len, freq, rssi);
+ 	}
+ }
+ 
+-static void wlbt_scan_collect(struct exynos_wlbt *w)
+-{
+-	u8 seen[WLBT_SCAN_SEEN][ETH_ALEN];
+-	unsigned int n_seen = 0, n_frame = 0;
+-	u32 off, limit = w->mem_size;
+-	u8 *buf;
+-
+-	if (!w->dram || !w->wiphy)
+-		return;
+-
+-	buf = kvmalloc(WLBT_SCAN_CHUNK + WLBT_SCAN_OVERLAP, GFP_KERNEL);
+-	if (!buf)
+-		return;
+-
+-	for (off = 0; off < limit; off += WLBT_SCAN_CHUNK) {
+-		size_t n = min_t(u32, WLBT_SCAN_CHUNK + WLBT_SCAN_OVERLAP,
+-				 limit - off);
+-		size_t i;
+-
+-		memcpy_fromio(buf, w->dram + off, n);
+-		for (i = 0; i + 36 <= n && i < WLBT_SCAN_CHUNK; i++) {
+-			size_t flen;
+-			u16 freq;
+-			unsigned int k;
+-
+-			if (!wlbt_bss_frame(buf + i, n - i, &flen, &freq))
+-				continue;
+-			for (k = 0; k < n_seen; k++)
+-				if (!memcmp(seen[k], buf + i + 16, ETH_ALEN))
+-					break;
+-			if (k < n_seen)
+-				continue;
+-			if (n_seen < WLBT_SCAN_SEEN)
+-				memcpy(seen[n_seen++], buf + i + 16, ETH_ALEN);
+-			wlbt_scan_report_one(w, buf + i, flen, freq,
+-					     WLBT_SCAN_RSSI, GFP_KERNEL);
+-			n_frame++;
+-		}
+-	}
+-
+-	kvfree(buf);
+-	dev_info(w->dev, "scan: %u beacon(s) reported from the peer's memory\n",
+-		 n_frame);
+-}
+-
+ /*
+- * List what the peer's memory holds, the same way the scan collector reads it.
++ * List heuristic candidates in peer memory, for diagnostics only.
+  * Choosing a target for a join by hand needs to know which access points the
+  * peer actually cached, and there is exactly one join attempt per boot - a failed
+  * join wedges the join state machine until the next boot.
+@@ -533,7 +529,7 @@ void wlbt_dram_bsses(struct exynos_wlbt *w, struct seq_file *s)
+ 			seq_printf(s, "%s%s%s%s\n",
+ 				   (f[34] & 0x10) ? "privacy " : "open ",
+ 				   rsn ? "RSN " : "", wpa ? "WPA " : "",
+-				   rsn && rsn_caps[0] != 0 ? "MFP " : "");
++				   rsn_caps && rsn_caps[0] != 0 ? "MFP " : "");
+ 			n++;
+ 		}
+ 	}
+@@ -542,83 +538,272 @@ void wlbt_dram_bsses(struct exynos_wlbt *w, struct seq_file *s)
+ 	seq_printf(s, "%u access point(s)\n", n);
+ }
+ 
++/* Opt in only: the previous driver observed a firmware queue stall while
++ * associated. Start with an on-channel scan before testing off-channel scans.
++ */
++static unsigned int background_scan;
++module_param(background_scan, uint, 0644);
++MODULE_PARM_DESC(background_scan, "Experimental associated scans: 0=off, 1=on-channel, 2=all channels");
++
++static int wlbt_scan_cancel(struct exynos_wlbt *w, u16 id)
++{
++	struct wlbt_fapi_hdr hdr = { };
++	u8 sig[sizeof(hdr) + 16] = { };
++	unsigned long flags;
++	int ret;
++
++	if (!mutex_trylock(&w->lock))
++		return -EBUSY;
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || READ_ONCE(w->peer_dead)) {
++		ret = -ESHUTDOWN;
++		goto unlock;
++	}
++	if (w->scan_fw_done || w->scan_rejected) {
++		ret = 0;
++		goto unlock;
++	}
++	reinit_completion(&w->scan_cancel_done);
++	w->scan_cancel_pending = true;
++	w->scan_cancel_result = -EINPROGRESS;
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++	hdr.id = cpu_to_le16(FAPI_MLME_DEL_SCAN_REQ);
++	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
++	memcpy(sig, &hdr, sizeof(hdr));
++	put_unaligned_le16(id, sig + sizeof(hdr) + 2);
++	ret = wlbt_hip4_send(w, true, sig, sizeof(sig), NULL, 0);
++	if (!ret)
++		wait_for_completion_timeout(&w->scan_cancel_done,
++					    msecs_to_jiffies(WLBT_SCAN_CANCEL_MS));
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || READ_ONCE(w->peer_dead))
++		ret = -ESHUTDOWN;
++	else if (!ret)
++		ret = w->scan_cancel_pending ? -ETIMEDOUT : w->scan_cancel_result;
++	w->scan_cancel_pending = false;
++unlock:
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++	mutex_unlock(&w->lock);
++	return ret;
++}
++
+ void wlbt_scan_work(struct work_struct *work)
+ {
+ 	struct exynos_wlbt *w = container_of(to_delayed_work(work),
+ 					     struct exynos_wlbt, scan_work);
++	struct cfg80211_scan_request *req;
+ 	struct cfg80211_scan_info info = { };
+-	struct cfg80211_scan_request *req = w->scan_req;
++	unsigned long flags;
++	bool cancel;
++	u16 scan_id;
++	int ret = 0;
+ 
+-	w->scan_req = NULL;
+-	if (!req)
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (!w->scan_req || w->scan_stopping ||
++	    w->scan_submitting || w->scan_finishing) {
++		spin_unlock_irqrestore(&w->scan_rep_lock, flags);
+ 		return;
+-
+-	mutex_lock(&w->lock);
+-	wlbt_scan_collect(w);
+-	mutex_unlock(&w->lock);
+-
++	}
++	w->scan_finishing = true;
++	/* A completion racing the watchdog may have requeued this work. */
++	cancel_delayed_work(&w->scan_work);
++	req = w->scan_req;
++	scan_id = w->scan_id;
++	info.aborted = w->scan_abort || w->scan_rejected || !w->scan_fw_done;
++	cancel = !w->scan_fw_done && !w->scan_rejected;
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++	if (cancel)
++		ret = wlbt_scan_cancel(w, scan_id);
++	flush_work(&w->scan_rep_work);
++
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || READ_ONCE(w->peer_dead) || w->scan_rejected || w->scan_abort)
++		info.aborted = true;
++	/* Do not enqueue a new scan behind an unconfirmed outstanding scan. */
++	if (ret && !w->scan_stopping)
++		w->scan_quarantined = true;
++	w->scan_req = NULL;
++	w->scan_fw_done = false;
++	w->scan_finishing = false;
+ 	w->scan_done = jiffies;
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++	if (ret && !READ_ONCE(w->scan_stopping))
++		dev_warn(w->dev, "scan: id 0x%04x cancellation failed (%d); scans blocked until reboot\n",
++			 scan_id, ret);
++	else if (cancel && scan_log)
++		dev_info(w->dev, "scan: id 0x%04x cancellation resolved\n", scan_id);
++	if (info.aborted)
++		dev_warn_ratelimited(w->dev, "scan: id 0x%04x aborted\n", scan_id);
++	else if (scan_log)
++		dev_info(w->dev, "scan: id 0x%04x completed by firmware\n", scan_id);
+ 	cfg80211_scan_done(req, &info);
+ }
+ 
++static void wlbt_cfg_abort_scan(struct wiphy *wiphy, struct wireless_dev *wdev)
++{
++	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
++	unsigned long flags;
++
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_req && !w->scan_stopping && !w->scan_finishing &&
++	    w->scan_req->wdev == wdev) {
++		w->scan_abort = true;
++		if (!w->scan_submitting)
++			mod_delayed_work(system_wq, &w->scan_work, 0);
++	}
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++}
++
++void wlbt_scan_shutdown(struct exynos_wlbt *w)
++{
++        struct cfg80211_scan_request *req;
++        struct cfg80211_scan_info info = {
++                .aborted = true,
++        };
++        unsigned long flags;
++
++        mutex_lock(&w->scan_lifecycle_lock);
++
++        /*
++         * Stop the HIP4 receive path from accepting new
++         * results or scheduling completion work.
++         */
++        spin_lock_irqsave(&w->scan_rep_lock, flags);
++        w->scan_stopping = true;
++        complete(&w->scan_cancel_done);
++        complete(&w->reg_done);
++        spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++        /*
++         * Neither worker takes scan_lifecycle_lock.
++         * Do not hold scan_rep_lock while waiting.
++         */
++        cancel_delayed_work_sync(&w->scan_work);
++        cancel_work_sync(&w->scan_rep_work);
++
++        /*
++         * Take ownership of any request not already
++         * completed by scan_work.
++         */
++        spin_lock_irqsave(&w->scan_rep_lock, flags);
++
++        req = w->scan_req;
++
++        w->scan_req = NULL;
++        w->scan_submitting = false;
++        w->scan_fw_done = false;
++        w->scan_finishing = false;
++
++        w->scan_rep_head = 0;
++        w->scan_rep_tail = 0;
++
++        if (req)
++                w->scan_done = jiffies;
++
++        spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++        if (req)
++                cfg80211_scan_done(req, &info);
++
++        mutex_unlock(&w->scan_lifecycle_lock);
++}
++
+ static int wlbt_cfg_scan(struct wiphy *wiphy,
+ 			 struct cfg80211_scan_request *request)
+ {
+ 	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
++	unsigned long flags;
++	bool associated;
++	unsigned int bg = READ_ONCE(background_scan);
++	u16 scan_id;
+ 	int ret;
+ 
+-	/* After the peer stopped there is nothing to ask: say so at once rather
+-	 * than waiting for a scan result that cannot arrive.
+-	 */
+-	if (w->peer_dead) {
+-		dev_info(w->dev, "scan refused: peer dead\n");
++	if (READ_ONCE(w->peer_dead) || !w->hip4_control)
+ 		return -EIO;
+-	}
+-
+-	if (!w->hip4_control) {
+-		dev_info(w->dev, "scan refused: no hip4 control\n");
+-		return -EIO;
+-	}
+-	if (w->scan_req) {
+-		dev_info_ratelimited(w->dev, "scan refused: one is pending\n");
++	if (READ_ONCE(w->connecting))
+ 		return -EBUSY;
++	associated = READ_ONCE(w->connected);
++	if (associated) {
++		if ((bg != 1 && bg != 2) || !READ_ONCE(w->port_authorized) ||
++		    !READ_ONCE(w->scan_bg_ready))
++			return -EBUSY;
++		if (bg == 1 && (request->n_channels != 1 ||
++		    request->channels[0]->center_freq != READ_ONCE(w->connect_freq)))
++			return -EBUSY;
+ 	}
+ 
+-	/*
+-	 * A scan request queued while the station is associated is never
+-	 * consumed: the peer stays on the channel of the connection, and its
+-	 * single reader walks the queues in order, so everything queued behind
+-	 * the scan - data included - waits with it.  Refuse instead of
+-	 * reporting a scan that will not happen.
++	mutex_lock(&w->scan_lifecycle_lock);
++	/* Serialize against MIB GET and debug reset. Never wait on w->lock
++	 * while the wiphy is held: the debug path may call back into cfg80211.
+ 	 */
+-	if (w->connected) {
+-		dev_info_ratelimited(w->dev, "scan refused: connected\n");
+-		return -EBUSY;
++	if (!mutex_trylock(&w->lock)) {
++		ret = -EBUSY;
++		goto lifecycle;
+ 	}
+-
+-	/* The scan id names the interface in its upper byte and the peer
+-	 * refuses anything below 0x100, so the low byte just wraps.
+-	 */
+-	w->scan_id = 0x0100 | ((w->scan_id + 1) & 0xff);
+-	ret = wlbt_mlme_add_scan(w, w->scan_id, request);
+-	dev_info(w->dev, "scan: req id 0x%04x chans %d ssids %d ret %d\n",
+-		 w->scan_id, request->n_channels, request->n_ssids, ret);
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || w->scan_quarantined) {
++		ret = -EIO;
++		goto unlock;
++	}
++	if (w->scan_req || w->scan_finishing) {
++		ret = -EBUSY;
++		goto unlock;
++	}
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++	ret = wlbt_reg_sync(w);
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
+ 	if (ret)
+-		return ret;
+-
++		goto unlock;
++	if (w->scan_stopping || READ_ONCE(w->peer_dead)) {
++		ret = -EIO;
++		goto unlock;
++	}
++	w->scan_id = 0x0100 | ((w->scan_id + 1) & 0xff);
++	scan_id = w->scan_id;
++	w->scan_rep_head = 0;
++	w->scan_rep_tail = 0;
+ 	w->scan_req = request;
+-	schedule_delayed_work(&w->scan_work,
+-			      msecs_to_jiffies(WLBT_SCAN_DELAY_MS));
+-	return 0;
++	w->scan_fw_done = false;
++	w->scan_abort = false;
++	w->scan_rejected = false;
++	w->scan_submitting = true;
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++
++	ret = wlbt_mlme_add_scan(w, scan_id, request);
++	dev_info(w->dev, "scan: req id 0x%04x chans %d ssids %d ret %d associated %d\n",
++		 scan_id, request->n_channels, request->n_ssids, ret, associated);
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	w->scan_submitting = false;
++	if (ret) {
++		w->scan_req = NULL;
++		w->scan_rep_tail = w->scan_rep_head;
++		goto unlock;
++	}
++	if (!w->scan_stopping && w->scan_rep_head != w->scan_rep_tail)
++		schedule_work(&w->scan_rep_work);
++	if (!w->scan_stopping)
++		mod_delayed_work(system_wq, &w->scan_work,
++			w->scan_fw_done || w->scan_abort || w->scan_rejected ? 0 :
++			msecs_to_jiffies(associated ? WLBT_SCAN_BG_TIMEOUT_MS :
++					   WLBT_SCAN_TIMEOUT_MS));
++unlock:
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++	mutex_unlock(&w->lock);
++lifecycle:
++	mutex_unlock(&w->scan_lifecycle_lock);
++	return ret;
+ }
+ 
+ /*
+  * Bringing the interface up is a firmware sequence, not a driver one: the peer
+  * needs a vif record before it will accept a join against it, and it refuses
+  * the join with INVALID_VIF_INDEX (0x800a, fault 0x2614) otherwise.  The vendor
+- * driver sends MLME_ADD_VIF, the host state and the country when the net device
+- * opens; all three are sent here on the first join instead, because the peer has
+- * to be running before any of them makes sense.
++ * driver sends MLME_ADD_VIF and the host state when the net device opens;
++ * these are sent here on the first join instead. Country synchronization is
++ * performed separately before a scan or join.
+  */
+ static int wlbt_mlme_add_vif_at(struct exynos_wlbt *w, u16 vif, u16 type)
+ {
+@@ -798,25 +983,122 @@ static int wlbt_mlme_host_state(struct exynos_wlbt *w, u16 state)
+ }
+ 
+ /*
+- * The peer will not transmit on a channel its regulatory domain does not allow,
+- * which shows up as a join refused with NOT_ALLOWED rather than as an error at
+- * scan time.  The vendor sends this right after the host state.
++ * Record a cfg80211 regulatory request. Defer the firmware transaction until
++ * a disconnected scan or join can serialize it with other control commands.
+  */
+-static int wlbt_mlme_set_country(struct exynos_wlbt *w, const char *alpha2)
++void wlbt_reg_notifier(struct wiphy *wiphy, struct regulatory_request *request)
++{
++	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
++	unsigned long flags;
++
++	/* Do not treat an AP's country IE as authority to reprogram firmware.
++	 * cfg80211 still applies its own intersection to channel flags.
++	 */
++	if (!request || (request->initiator != NL80211_REGDOM_SET_BY_USER &&
++			 request->initiator != NL80211_REGDOM_SET_BY_CORE))
++		return;
++	if (memcmp(request->alpha2, "00", 2) &&
++	    (request->alpha2[0] < 'A' || request->alpha2[0] > 'Z' ||
++	     request->alpha2[1] < 'A' || request->alpha2[1] > 'Z'))
++		return;
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (request->initiator == NL80211_REGDOM_SET_BY_USER || w->reg_requested ||
++	    memcmp(request->alpha2, "00", 2)) {
++		bool changed = !w->reg_requested ||
++			memcmp(w->reg_alpha2, request->alpha2, 2) ||
++			w->reg_dfs != request->dfs_region;
++
++		if (changed && w->scan_req && !w->scan_stopping && !w->scan_finishing) {
++			w->scan_abort = true;
++			if (!w->scan_submitting)
++				mod_delayed_work(system_wq, &w->scan_work, 0);
++		}
++		memcpy(w->reg_alpha2, request->alpha2, 2);
++		w->reg_dfs = request->dfs_region;
++		w->reg_requested = true;
++	}
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++}
++
++void wlbt_reg_reset(struct exynos_wlbt *w)
++{
++	/* Caller holds w->lock; no country request can be in flight. Keep a
++	 * timed-out request poisoned until module reload, even across debug reset.
++	 */
++	w->reg_applied = false;
++}
++
++/* Called with w->lock held before scans/joins. Firmware's own country table
++ * is used (no unverified rule blob). Never change it mid-association.
++ */
++static int wlbt_reg_sync(struct exynos_wlbt *w)
+ {
+-	u8 sig[sizeof(struct wlbt_fapi_hdr) + 14];
+ 	struct wlbt_fapi_hdr hdr = { };
++	u8 sig[sizeof(hdr) + 14] = { };
++	unsigned long flags;
++	char alpha2[2];
++	u16 dfs;
++	int ret;
+ 
+-	memset(sig, 0, sizeof(sig));
+-	put_unaligned_le16(0, sig + sizeof(hdr) + 0);	/* not tied to a vif */
+-	put_unaligned_le16((alpha2[0] << 8) | alpha2[1],
+-			   sig + sizeof(hdr) + 2);
++	lockdep_assert_held(&w->lock);
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || READ_ONCE(w->peer_dead) || w->reg_timed_out ||
++	    !w->hip4_control || !w->hip4_started) {
++		ret = -EIO;
++		goto out;
++	}
++	/* At initial world domain keep the firmware default, not an invented
++	 * national domain. Host NO_IR/disabled flags remain enforced.
++	 */
++	if (!w->reg_requested) {
++		ret = 0;
++		goto out;
++	}
++	memcpy(alpha2, w->reg_alpha2, 2);
++	dfs = w->reg_dfs;
++	if (w->reg_applied && !memcmp(alpha2, w->reg_applied_alpha2, 2) &&
++	    dfs == w->reg_applied_dfs) {
++		ret = 0;
++		goto out;
++	}
++	if (READ_ONCE(w->connected) || READ_ONCE(w->connecting)) {
++		ret = -EBUSY;
++		goto out;
++	}
++	reinit_completion(&w->reg_done);
++	w->reg_pending = true;
++	w->reg_result = -EINPROGRESS;
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
+ 
+ 	hdr.id = cpu_to_le16(FAPI_MLME_SET_COUNTRY_REQ);
+ 	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
+ 	memcpy(sig, &hdr, sizeof(hdr));
+-
+-	return wlbt_hip4_send(w, true, sig, sizeof(hdr) + 14, NULL, 0);
++	put_unaligned_le16((alpha2[0] << 8) | alpha2[1], sig + sizeof(hdr) + 2);
++	put_unaligned_le16(dfs, sig + sizeof(hdr) + 4);
++	ret = wlbt_hip4_send(w, true, sig, sizeof(sig), NULL, 0);
++	if (!ret)
++		wait_for_completion_timeout(&w->reg_done, msecs_to_jiffies(1000));
++	spin_lock_irqsave(&w->scan_rep_lock, flags);
++	if (w->scan_stopping || READ_ONCE(w->peer_dead))
++		ret = -ESHUTDOWN;
++	else if (!ret && w->reg_pending) {
++		w->reg_timed_out = true;
++		ret = -ETIMEDOUT;
++	} else if (!ret)
++		ret = w->reg_result;
++	w->reg_pending = false;
++	w->reg_applied = !ret;
++	if (!ret) {
++		memcpy(w->reg_applied_alpha2, alpha2, 2);
++		w->reg_applied_dfs = dfs;
++	}
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++	dev_info(w->dev, "regulatory: firmware country %.2s DFS %u ret %d\n",
++		 alpha2, dfs, ret);
++	return ret;
++out:
++	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
++	return ret;
+ }
+ 
+ static int wlbt_vif_up(struct exynos_wlbt *w)
+@@ -848,10 +1130,6 @@ static int wlbt_vif_up(struct exynos_wlbt *w)
+ 		return ret;
+ 	msleep(30);
+ 
+-	ret = wlbt_mlme_set_country(w, "VN");
+-	if (ret)
+-		return ret;
+-	msleep(50);
+ 
+ 
+ 	w->vif_created = true;
+@@ -923,16 +1201,25 @@ static int wlbt_mlme_set_cached_channels(struct exynos_wlbt *w)
+ 	 * the radar detection bands, the DFS bit as well.
+ 	 */
+ 	for (i = 0; i < ARRAY_SIZE(wlbt_2ghz_channels); i++) {
+-		put_unaligned_le16(wlbt_2ghz_channels[i].center_freq * 2, dat + n);
+-		dat[n + 2] = 0x08;
++		struct ieee80211_channel *ch = &wlbt_2ghz_channels[i];
++
++		if (ch->flags & IEEE80211_CHAN_DISABLED)
++			continue;
++		put_unaligned_le16(ch->center_freq * 2, dat + n);
++		dat[n + 2] = 0x08 | ((ch->flags & IEEE80211_CHAN_NO_IR) ? 1 : 0);
+ 		n += 3;
+ 		dat[1] += 3;
+ 	}
+ 	for (i = 0; i < ARRAY_SIZE(wlbt_5ghz_channels); i++) {
+-		u16 freq = wlbt_5ghz_channels[i].center_freq;
++		struct ieee80211_channel *ch = &wlbt_5ghz_channels[i];
++		u16 freq = ch->center_freq;
+ 
++		if (ch->flags & IEEE80211_CHAN_DISABLED)
++			continue;
+ 		put_unaligned_le16(freq * 2, dat + n);
+ 		dat[n + 2] = wlbt_channel_passive(freq) ? 0x58 : 0x18;
++		if (ch->flags & (IEEE80211_CHAN_NO_IR | IEEE80211_CHAN_RADAR))
++			dat[n + 2] |= 1;
+ 		n += 3;
+ 		dat[1] += 3;
+ 	}
+@@ -1152,6 +1439,7 @@ void wlbt_peer_work(struct work_struct *work)
+ 	unsigned long flags;
+ 	bool cind, cted, disc;
+ 	u16 status, aid, reason;
++	int setup_ret;
+ 
+ 	spin_lock_irqsave(&w->hip4_lock, flags);
+ 	cind = w->peer_connect_ind;
+@@ -1222,6 +1510,7 @@ void wlbt_peer_work(struct work_struct *work)
+ 		 * the handshake never starts.
+ 		 */
+ 		w->connected = true;
++		wlbt_station_link_up(w);
+ 		if (w->connecting) {
+ 			w->connecting = false;
+ 			netif_carrier_on(w->netdev);
+@@ -1231,14 +1520,15 @@ void wlbt_peer_work(struct work_struct *work)
+ 		}
+ 
+ 		wlbt_trace(w, "peer_work: setting packet filter");
+-		wlbt_mlme_set_packet_filter(w);
++		setup_ret = wlbt_mlme_set_packet_filter(w);
+ 		msleep(20);
+ 		wlbt_trace(w, "peer_work: setting acl");
+-		wlbt_mlme_set_acl(w);
++		setup_ret |= wlbt_mlme_set_acl(w);
+ 		msleep(20);
+ 		wlbt_trace(w, "peer_work: setting cached channels");
+-		wlbt_mlme_set_cached_channels(w);
++		setup_ret |= wlbt_mlme_set_cached_channels(w);
+ 		wlbt_trace(w, "peer_work: post-connect commands done");
++		WRITE_ONCE(w->scan_bg_ready, !setup_ret && READ_ONCE(w->connected));
+ 	}
+ 
+ 	if (cted && !netif_carrier_ok(w->netdev)) {
+@@ -1264,6 +1554,7 @@ void wlbt_peer_work(struct work_struct *work)
+ 				 reason);
+ 			return;
+ 		}
++		wlbt_station_link_down(w);
+ 		w->connected = false;
+ 		w->connecting = false;
+ 		netif_carrier_off(w->netdev);
+@@ -1327,7 +1618,8 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 		return -EIO;
+ 	struct cfg80211_bss *bss;
+ 	u8 bssid[ETH_ALEN];
+-	u16 freq = 2437;
++	u16 freq = 0;
++	struct ieee80211_channel *channel;
+ 	int ret;
+ 
+ 	/* cfg80211 can refuse a connect before this op is reached, and then the
+@@ -1353,28 +1645,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 		return -EBUSY;
+ 	}
+ 
+-	ret = wlbt_vif_up(w);
+-	if (ret)
+-		return ret;
+-
+-	/*
+-	 * A PSK network hands the pairwise master key over with the connect, so
+-	 * that the peer's key database has it before the join.  The host still
+-	 * runs the handshake, but the peer is the one that holds the link's
+-	 * keys, and a key database that does not know the master key cannot be
+-	 * told what the pairwise key it is given belongs to.
+-	 */
+-	if (sme->crypto.psk) {
+-		dev_info(w->dev, "connect: pairwise master key supplied\n");
+-		memcpy(w->connect_pmk, sme->crypto.psk, WLAN_PMK_LEN);
+-		w->connect_pmk_len = WLAN_PMK_LEN;
+-		ret = wlbt_mlme_set_pmk(w, sme->crypto.psk, WLAN_PMK_LEN);
+-		if (ret)
+-			return ret;
+-	} else {
+-		w->connect_pmk_len = 0;
+-	}
+-
+ 	if (sme->channel && sme->channel->center_freq)
+ 		freq = sme->channel->center_freq;
+ 
+@@ -1383,10 +1653,10 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 	 * not, the one the scan found is used, which is what "iw connect" and
+ 	 * the supplicant's first attempt rely on.
+ 	 */
+-	if (sme->bssid) {
++	if (sme->bssid && freq) {
+ 		memcpy(bssid, sme->bssid, ETH_ALEN);
+ 	} else {
+-		bss = cfg80211_get_bss(wiphy, sme->channel, NULL, sme->ssid,
++		bss = cfg80211_get_bss(wiphy, sme->channel, sme->bssid, sme->ssid,
+ 				       sme->ssid_len, IEEE80211_BSS_TYPE_ESS,
+ 				       IEEE80211_PRIVACY_ANY);
+ 		if (!bss) {
+@@ -1400,6 +1670,43 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 		cfg80211_put_bss(wiphy, bss);
+ 	}
+ 
++	channel = ieee80211_get_channel(wiphy, freq);
++	if (!channel || (channel->flags & IEEE80211_CHAN_DISABLED))
++		return -EINVAL;
++	if (READ_ONCE(w->scan_req))
++		return -EBUSY;
++	if (READ_ONCE(w->scan_quarantined))
++		return -EIO;
++	if (!mutex_trylock(&w->lock))
++		return -EBUSY;
++	ret = wlbt_reg_sync(w);
++	mutex_unlock(&w->lock);
++	if (ret)
++		return ret;
++
++	wlbt_station_link_down(w);
++	ret = wlbt_vif_up(w);
++	if (ret)
++		return ret;
++
++	/*
++	 * A PSK network hands the pairwise master key over with the connect, so
++	 * that the peer's key database has it before the join.  The host still
++	 * runs the handshake, but the peer is the one that holds the link's
++	 * keys, and a key database that does not know the master key cannot be
++	 * told what the pairwise key it is given belongs to.
++	 */
++	if (sme->crypto.psk) {
++		dev_info(w->dev, "connect: pairwise master key supplied\n");
++		memcpy(w->connect_pmk, sme->crypto.psk, WLAN_PMK_LEN);
++		w->connect_pmk_len = WLAN_PMK_LEN;
++		ret = wlbt_mlme_set_pmk(w, sme->crypto.psk, WLAN_PMK_LEN);
++		if (ret)
++			return ret;
++	} else {
++		w->connect_pmk_len = 0;
++	}
++
+ 	w->connect_freq = freq;
+ 
+ 	dev_info(w->dev, "connect: %pM freq %u auth %u ssid \"%.*s\" ies %zu\n",
+@@ -1496,10 +1803,19 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+ 	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
+ 	bool was_connected = w->connected;
+ 
++	WRITE_ONCE(w->scan_bg_ready, false);
++	/* A disconnect must not race an off-channel scan. The scan workers
++	 * do not take the wiphy mutex, and scan_done queues cfg80211 work.
++	 */
++	if (READ_ONCE(w->scan_req)) {
++		wlbt_cfg_abort_scan(wiphy, ndev->ieee80211_ptr);
++		flush_delayed_work(&w->scan_work);
++	}
+ 	cancel_delayed_work_sync(&w->connect_work);
+ 	cancel_work_sync(&w->peer_work);
++	wlbt_station_link_down(w);
+ 
+-	if (was_connected) {
++	if (was_connected && !READ_ONCE(w->scan_quarantined) && !READ_ONCE(w->peer_dead)) {
+ 		wlbt_mlme_disconnect(w, w->connect_bssid,
+ 				     reason_code ? reason_code : 3);
+ 		dev_info(w->dev, "disconnect: left %pM, reason %u\n",
+@@ -1510,13 +1826,14 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+ 	 * The peer keeps the interface's own state across a disconnect, so drop
+ 	 * it here and let the next join create it again.
+ 	 */
+-	wlbt_unsync_vif_down(w);
+-
+-	if (w->vif_created) {
+-		msleep(20);
+-		wlbt_mlme_del_vif(w);
+-		w->vif_created = false;
++	if (!READ_ONCE(w->scan_quarantined) && !READ_ONCE(w->peer_dead)) {
++		wlbt_unsync_vif_down(w);
++		if (w->vif_created) {
++			msleep(20);
++			wlbt_mlme_del_vif(w);
++		}
+ 	}
++	w->vif_created = false;
+ 
+ 	w->connecting = false;
+ 	w->connected = false;
+@@ -1919,8 +2236,519 @@ wlbt_mgmt_stypes[NUM_NL80211_IFTYPES] = {
+ 	},
+ };
+ 
++/* Opt in after verifying the correlated GET on the target firmware. */
++static bool station_mib;
++module_param(station_mib, bool, 0644);
++MODULE_PARM_DESC(station_mib, "Query firmware station RSSI and PHY rates");
++
++/* A zero-index MIB record is {le16 PSID, le16 length, value, optional pad}. */
++static int wlbt_mib_validate(const u8 *buf, size_t len, const u16 *psids,
++			     unsigned int count)
++{
++	unsigned int seen = 0, i;
++	bool has_data = false;
++
++	while (len) {
++		u16 psid, n;
++		size_t record;
++
++		if (len < 4)
++			return -EPROTO;
++		psid = get_unaligned_le16(buf);
++		n = get_unaligned_le16(buf + 2);
++		record = 4 + ALIGN((size_t)n, 2);
++		if (record > len || ((n & 1) && buf[record - 1]))
++			return -EPROTO;
++		for (i = 0; i < count; i++)
++			if (psids[i] == psid)
++				break;
++		if (i == count || (seen & BIT(i)))
++			return -EPROTO;
++		seen |= BIT(i);
++		has_data |= n != 0;
++		buf += record;
++		len -= record;
++	}
++	/* Firmware can return only a subset when some PSIDs are unsupported. */
++	return has_data ? 0 : -ENODATA;
++}
++
++/* Process context only; mib_mutex serializes both debugfs and station GETs.
++ * Never wait under either spinlock.  w->lock excludes debug boot/reset while
++ * the request is in flight; use trylock rather than wait with a wiphy locked.
++ */
++int wlbt_mib_get_indexed_locked(struct exynos_wlbt *w, const u16 *psids,
++			unsigned int count, u8 index, u8 *reply, size_t *reply_len)
++{
++	struct wlbt_fapi_hdr hdr = { };
++	u8 sig[sizeof(hdr) + 14] = { };
++	u8 data[4 * WLBT_MIB_MAX_PSIDS] = { };
++	size_t data_len = 4 * count;
++	unsigned long flags;
++	unsigned int i;
++	int ret;
++
++	lockdep_assert_held(&w->mib_mutex);
++	*reply_len = 0;
++	if (!count || count > WLBT_MIB_MAX_PSIDS || (index && (count != 1 || index >= 64)))
++		return -EINVAL;
++	if (!mutex_trylock(&w->lock))
++		return -EBUSY;
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	if (w->mib_stopping || READ_ONCE(w->peer_dead) ||
++	    READ_ONCE(w->scan_req) || READ_ONCE(w->scan_quarantined) ||
++	    READ_ONCE(w->reg_timed_out) || READ_ONCE(w->state) != WLBT_CFG_DONE || !w->hip4_started ||
++	    !w->hip4_control) {
++		ret = -ENODEV;
++		spin_unlock_irqrestore(&w->mib_lock, flags);
++		goto unlock;
++	}
++
++	/* Other driver requests and raw debugfs injection use C001. Reserve
++	 * the rest of the vendor's PID range for correlated MIB confirmations.
++	 */
++	for (i = 0; i < WLBT_MIB_PID_COUNT; i++) {
++		if (++w->mib_pid > WLBT_MIB_PID_MAX)
++			w->mib_pid = FAPI_SENDER_PID + 1;
++		if (!test_bit(w->mib_pid - FAPI_SENDER_PID - 1, w->mib_retired))
++			break;
++	}
++	if (i == WLBT_MIB_PID_COUNT) {
++		ret = -ENOSPC;
++		spin_unlock_irqrestore(&w->mib_lock, flags);
++		goto unlock;
++	}
++	hdr.id = cpu_to_le16(FAPI_MLME_GET_REQ);
++	hdr.sender_pid = cpu_to_le16(w->mib_pid);
++	reinit_completion(&w->mib_done);
++	w->mib_reply_len = 0;
++	w->mib_result = -EINPROGRESS;
++	w->mib_pending = true;
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++
++	memcpy(sig, &hdr, sizeof(hdr));
++	put_unaligned_le16(1, sig + sizeof(hdr));
++	for (i = 0; i < count; i++)
++		put_unaligned_le16(psids[i], data + 4 * i);
++
++	if (index) {
++		put_unaligned_le16(1, data + 2);
++		data[4] = index;
++		data_len = 6;
++	}
++	ret = wlbt_hip4_send(w, true, sig, sizeof(sig), data, data_len);
++	if (!ret)
++		wait_for_completion_timeout(&w->mib_done,
++					    msecs_to_jiffies(WLBT_MIB_TIMEOUT_MS));
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	if (w->mib_stopping || READ_ONCE(w->peer_dead)) {
++		ret = -ESHUTDOWN;
++	} else if (!ret) {
++		/* Decide under the same lock as capture: a reply arriving on
++		 * the timeout boundary either wins here or is ignored later.
++		 */
++		if (w->mib_pending) {
++			ret = -ETIMEDOUT;
++			/* Never reuse a timed-out PID, even after the counter wraps. */
++			set_bit(w->mib_pid - FAPI_SENDER_PID - 1, w->mib_retired);
++			w->mib_auto_blocked = true;
++		} else {
++			ret = w->mib_result;
++			if (!ret) {
++				*reply_len = w->mib_reply_len;
++				memcpy(reply, w->mib_reply, *reply_len);
++			}
++		}
++	}
++	w->mib_pending = false;
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++
++	if (!ret)
++		ret = wlbt_mib_validate(reply, *reply_len, psids, count);
++	if (!ret && index && (*reply_len < 6 ||
++	    get_unaligned_le16(reply + 2) < 2 || reply[4] != index))
++		ret = -EPROTO;
++	if (ret)
++		*reply_len = 0;
++	if (ret == -ETIMEDOUT)
++		dev_warn_ratelimited(w->dev,
++			"MIB GET timed out; automatic station polling disabled until reboot\n");
++unlock:
++	mutex_unlock(&w->lock);
++	return ret;
++}
++
++int wlbt_mib_get_locked(struct exynos_wlbt *w, const u16 *psids,
++			unsigned int count, u8 *reply, size_t *reply_len)
++{
++	return wlbt_mib_get_indexed_locked(w, psids, count, 0, reply, reply_len);
++}
++
++/* Called from watchdog IRQ as well as removal; do not wait here. */
++void wlbt_mib_stop(struct exynos_wlbt *w)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	WRITE_ONCE(w->mib_stopping, true);
++	w->station_link.active = false;
++	w->station_link.generation++;
++	if (w->mib_pending) {
++		w->mib_result = -ESHUTDOWN;
++		w->mib_pending = false;
++		complete(&w->mib_done);
++	}
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++}
++
++void wlbt_station_link_up(struct exynos_wlbt *w)
++{
++	struct wlbt_station_link *link = &w->station_link;
++	struct net_device *ndev = w->netdev;
++	unsigned long flags;
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	if (!w->mib_stopping && !link->active && ndev) {
++		link->generation++;
++		memcpy(link->bssid, w->connect_bssid, ETH_ALEN);
++		link->since = jiffies;
++		link->tx_bytes = READ_ONCE(ndev->stats.tx_bytes);
++		link->rx_bytes = READ_ONCE(ndev->stats.rx_bytes);
++		link->tx_packets = READ_ONCE(ndev->stats.tx_packets);
++		link->rx_packets = READ_ONCE(ndev->stats.rx_packets);
++		link->active = true;
++	}
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++}
++
++void wlbt_station_link_down(struct exynos_wlbt *w)
++{
++	unsigned long flags;
++
++	WRITE_ONCE(w->scan_bg_ready, false);
++
++	spin_lock_irqsave(&w->mib_lock, flags);
++	w->station_link.active = false;
++	w->station_link.generation++;
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++}
++
++/* Scalar VLDATA: short 7-bit signed/unsigned, or a 1..4-byte BE integer.
++ * Only accept one scalar per record; indexed or octet values are not rates.
++ */
++static bool wlbt_mib_scalar(const u8 *buf, size_t len, u32 *value,
++			    bool *negative)
++{
++	u8 hdr, n;
++	u32 v;
++	unsigned int i;
++
++	if (!len)
++		return false;
++	hdr = buf[0];
++	*negative = !!(hdr & 0x40);
++	if (!(hdr & 0x80)) {
++		if (len != 1)
++			return false;
++		*value = *negative ? (0xffffff80U | hdr) : hdr;
++		return true;
++	}
++	n = hdr & 0x1f;
++	if ((hdr & 0x20) || !n || n > 4 || len != 1 + n)
++		return false;
++	v = *negative ? U32_MAX : 0;
++	for (i = 0; i < n; i++)
++		v = (v << 8) | buf[i + 1];
++	*value = v;
++	return true;
++}
++
++/* Samsung's PHY-rate word, not a rate in Mbps.  Use modern rate_info rather
++ * than the vendor's legacy-rate approximation for VHT and HE.
++ */
++static bool wlbt_decode_rate(u32 fw, struct rate_info *rate)
++{
++	static const u16 legacy[] = { 0, 10, 20, 55, 60, 90, 110, 120,
++				      180, 240, 360, 480, 540 };
++	static const u8 bw[] = { RATE_INFO_BW_20, RATE_INFO_BW_40,
++				 RATE_INFO_BW_80, RATE_INFO_BW_160 };
++	u8 width = (fw >> 9) & 3;
++	u8 selector = (fw >> 14) & 3;
++	u8 mcs, nss, gi;
++	u16 idx;
++
++	memset(rate, 0, sizeof(*rate));
++	if (fw & ~0x7ffffU)
++		return false;
++	if (fw & 0x10000) {
++		/* Vendor HE uses its separate selector and GI field. Unknown
++		 * RU/DCM modes are not represented by this decoder.
++		 */
++		if (selector)
++			return false;
++		mcs = fw & 0xf;
++		nss = ((fw >> 4) & 7) + 1;
++		gi = (fw >> 17) & 3;
++		if (mcs > 11 || gi > 2)
++			return false;
++		rate->flags = RATE_INFO_FLAGS_HE_MCS;
++		rate->mcs = mcs;
++		rate->nss = nss;
++		rate->bw = bw[width];
++		rate->he_gi = gi;
++		return true;
++	}
++	if (fw & 0x60000)
++		return false;
++	switch (selector) {
++	case 1:
++		idx = fw & 0x1fff;
++		if (!idx || idx >= ARRAY_SIZE(legacy))
++			return false;
++		rate->legacy = legacy[idx];
++		return true;
++	case 2:
++		mcs = fw & 0x3f;
++		if (mcs > 31 || width > 1)
++			return false;
++		rate->flags = RATE_INFO_FLAGS_MCS;
++		break;
++	case 3:
++		mcs = fw & 0xf;
++		nss = ((fw >> 4) & 7) + 1;
++		if (mcs > 9 || width > 2)
++			return false;
++		/* VHT MCS 9 at 20 MHz is defined for 3 or 6 streams. */
++		if (mcs == 9 && !width && nss % 3)
++			return false;
++		rate->flags = RATE_INFO_FLAGS_VHT_MCS;
++		rate->nss = nss;
++		break;
++	default:
++		return false;
++	}
++	rate->mcs = mcs;
++	rate->bw = bw[width];
++	if (fw & 0x100)
++		rate->flags |= RATE_INFO_FLAGS_SHORT_GI;
++	return true;
++}
++
++/* The envelope has already been validated by wlbt_mib_get_locked(). */
++static void wlbt_station_decode(const u8 *buf, size_t len,
++				struct wlbt_station_cache *cache)
++{
++	while (len >= 4) {
++		u16 psid = get_unaligned_le16(buf);
++		u16 n = get_unaligned_le16(buf + 2);
++		size_t record = 4 + ALIGN((size_t)n, 2);
++		u32 value;
++		bool negative;
++
++		if (record > len)
++			break;
++		if (wlbt_mib_scalar(buf + 4, n, &value, &negative)) {
++			switch (psid) {
++			case MIB_PSID_RSSI:
++				if (negative && (s32)value >= -128 && (s32)value < 0) {
++					cache->signal = (s8)value;
++					/* Vendor exports its running average as signal too. */
++					cache->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL) |
++							 BIT_ULL(NL80211_STA_INFO_SIGNAL_AVG);
++				}
++				break;
++			case MIB_PSID_TX_DATA_RATE:
++				if (!negative && wlbt_decode_rate(value, &cache->txrate))
++					cache->filled |= BIT_ULL(NL80211_STA_INFO_TX_BITRATE);
++				break;
++			case MIB_PSID_RX_DATA_RATE:
++				if (!negative && wlbt_decode_rate(value, &cache->rxrate))
++					cache->filled |= BIT_ULL(NL80211_STA_INFO_RX_BITRATE);
++				break;
++			}
++		}
++		buf += record;
++		len -= record;
++	}
++}
++
++static bool station_counters;
++module_param(station_counters, bool, 0644);
++MODULE_PARM_DESC(station_counters, "Experimental firmware TX failure/retry counters");
++
++static bool wlbt_counter_decode(const u8 *buf, size_t len, u8 index, u32 *value)
++{
++	u16 n;
++	bool negative;
++
++	if (len < 6 || get_unaligned_le16(buf) != 0x0917)
++		return false;
++	n = get_unaligned_le16(buf + 2);
++	if (n < 2 || 4 + ALIGN((size_t)n, 2) != len || buf[4] != index ||
++	    ((n & 1) && buf[len - 1]))
++		return false;
++	return wlbt_mib_scalar(buf + 5, n - 1, value, &negative) && !negative;
++}
++
++static void wlbt_station_counters(struct exynos_wlbt *w, u32 generation,
++				  struct wlbt_station_cache *cache)
++{
++	const u16 psid = 0x0917;
++	u8 reply[WLBT_MIB_RESP_MAX];
++	unsigned int i;
++
++	if (w->counter_generation != generation) {
++		w->counter_generation = generation;
++		w->counter_valid = 0;
++	}
++	for (i = 0; i < 2; i++) {
++		u32 value, delta;
++		size_t len;
++
++		if (w->mib_auto_blocked || wlbt_mib_get_indexed_locked(w, &psid, 1,
++						       i + 2, reply, &len) ||
++		    !wlbt_counter_decode(reply, len, i + 2, &value))
++			continue;
++		if (!(w->counter_valid & BIT(i))) {
++			w->counter_valid |= BIT(i);
++			w->counter_total[i] = 0;
++		} else {
++			/* A backwards jump other than a small wrap is likely a reset. */
++			delta = value - w->counter_last[i];
++			if (delta <= S32_MAX)
++				w->counter_total[i] += delta;
++			else
++				w->counter_total[i] = 0;
++		}
++		w->counter_last[i] = value;
++		if (i == 0) {
++			cache->tx_failed = w->counter_total[i];
++			cache->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
++		} else {
++			cache->tx_retries = w->counter_total[i];
++			cache->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
++		}
++	}
++}
++
++/* Cache one firmware snapshot per second, including failed/partial queries.
++ * Never recycle a cached measurement from an earlier association.
++ */
++static void wlbt_station_refresh(struct exynos_wlbt *w, u32 generation)
++{
++	static const u16 psids[] = { MIB_PSID_RSSI, MIB_PSID_TX_DATA_RATE,
++				     MIB_PSID_RX_DATA_RATE };
++	struct wlbt_station_cache *cache = &w->station_cache;
++	u8 reply[WLBT_MIB_RESP_MAX];
++	size_t len;
++	int ret;
++
++	if (cache->valid && cache->generation == generation &&
++	    time_before(jiffies, cache->expires))
++		return;
++	memset(cache, 0, sizeof(*cache));
++	cache->generation = generation;
++	ret = wlbt_mib_get_locked(w, psids, ARRAY_SIZE(psids), reply, &len);
++	if (!ret) {
++		wlbt_station_decode(reply, len, cache);
++		if (READ_ONCE(station_counters))
++			wlbt_station_counters(w, generation, cache);
++	}
++	cache->expires = jiffies + HZ;
++	cache->valid = true;
++}
++
++static int wlbt_station_info(struct wiphy *wiphy, struct net_device *ndev,
++			     const u8 *requested, u8 *mac,
++			     struct station_info *sinfo)
++{
++	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
++	struct wlbt_station_link link;
++	struct wlbt_station_cache *cache = &w->station_cache;
++	unsigned long flags;
++	bool poll;
++	int ret = -ENOENT;
++
++	mutex_lock(&w->mib_mutex);
++	spin_lock_irqsave(&w->mib_lock, flags);
++	link = w->station_link;
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++	if (!link.active || READ_ONCE(w->peer_dead) ||
++	    (requested && !ether_addr_equal_unaligned(requested, link.bssid)))
++		goto out;
++
++	/* Avoid issuing new firmware requests during the WPA handshake. */
++	poll = READ_ONCE(station_mib) && !w->mib_auto_blocked &&
++	       READ_ONCE(w->port_authorized);
++	if (poll && !READ_ONCE(w->scan_req) && !READ_ONCE(w->scan_quarantined))
++		wlbt_station_refresh(w, link.generation);
++
++	/* Peer work can disconnect independently of the cfg80211 lock. */
++	spin_lock_irqsave(&w->mib_lock, flags);
++	if (!w->station_link.active || READ_ONCE(w->peer_dead) ||
++	    w->station_link.generation != link.generation) {
++		spin_unlock_irqrestore(&w->mib_lock, flags);
++		goto out;
++	}
++	spin_unlock_irqrestore(&w->mib_lock, flags);
++
++	if (mac)
++		memcpy(mac, link.bssid, ETH_ALEN);
++	/* Software counters: frames handed to HIP4 / delivered to netdev,
++	 * not radio ACKs or retransmissions. Subtract association baselines.
++	 */
++	sinfo->tx_bytes = READ_ONCE(ndev->stats.tx_bytes) - link.tx_bytes;
++	sinfo->rx_bytes = READ_ONCE(ndev->stats.rx_bytes) - link.rx_bytes;
++	sinfo->tx_packets = READ_ONCE(ndev->stats.tx_packets) - link.tx_packets;
++	sinfo->rx_packets = READ_ONCE(ndev->stats.rx_packets) - link.rx_packets;
++	sinfo->connected_time = min_t(unsigned long, (jiffies - link.since) / HZ,
++				     U32_MAX);
++	sinfo->generation = link.generation;
++	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_BYTES64) |
++			 BIT_ULL(NL80211_STA_INFO_RX_BYTES64) |
++			 BIT_ULL(NL80211_STA_INFO_TX_PACKETS) |
++			 BIT_ULL(NL80211_STA_INFO_RX_PACKETS) |
++			 BIT_ULL(NL80211_STA_INFO_CONNECTED_TIME);
++	if (poll && cache->valid && cache->generation == link.generation &&
++	    time_before(jiffies, cache->expires)) {
++		sinfo->signal = cache->signal;
++		sinfo->signal_avg = cache->signal;
++		sinfo->txrate = cache->txrate;
++		sinfo->rxrate = cache->rxrate;
++		sinfo->tx_failed = cache->tx_failed;
++		sinfo->tx_retries = cache->tx_retries;
++		sinfo->filled |= cache->filled;
++		if (!READ_ONCE(station_counters))
++			sinfo->filled &= ~(BIT_ULL(NL80211_STA_INFO_TX_FAILED) |
++					   BIT_ULL(NL80211_STA_INFO_TX_RETRIES));
++	}
++	ret = 0;
++out:
++	mutex_unlock(&w->mib_mutex);
++	return ret;
++}
++
++static int wlbt_cfg_get_station(struct wiphy *wiphy, struct net_device *ndev,
++				const u8 *mac, struct station_info *sinfo)
++{
++	return wlbt_station_info(wiphy, ndev, mac, NULL, sinfo);
++}
++
++static int wlbt_cfg_dump_station(struct wiphy *wiphy, struct net_device *ndev,
++				 int idx, u8 *mac, struct station_info *sinfo)
++{
++	if (idx != 0)
++		return -ENOENT;
++	return wlbt_station_info(wiphy, ndev, NULL, mac, sinfo);
++}
++
+ const struct cfg80211_ops wlbt_cfg80211_ops = {
++	.get_station = wlbt_cfg_get_station,
++	.dump_station = wlbt_cfg_dump_station,
+ 	.scan = wlbt_cfg_scan,
++	.abort_scan = wlbt_cfg_abort_scan,
+ 	.connect = wlbt_cfg_connect,
+ 	.disconnect = wlbt_cfg_disconnect,
+ 	.add_key = wlbt_cfg_add_key,
+diff --git a/drivers/soc/samsung/wlbt-net.c b/drivers/soc/samsung/wlbt-net.c
+index 33a86f112..19ce0490e 100644
+--- a/drivers/soc/samsung/wlbt-net.c
++++ b/drivers/soc/samsung/wlbt-net.c
+@@ -89,7 +89,8 @@ static netdev_tx_t wlbt_net_xmit(struct sk_buff *skb, struct net_device *ndev)
+ 	struct wlbt_fapi_hdr hdr = { };
+ 	int ret;
+ 
+-	if (!w->hip4_control || skb->len < ETH_HLEN) {
++	if (!w->hip4_control || READ_ONCE(w->scan_quarantined) ||
++	    READ_ONCE(w->peer_dead) || skb->len < ETH_HLEN) {
+ 		dev_kfree_skb(skb);
+ 		w->n_tx_dropped++;
+ 		return NETDEV_TX_OK;
+@@ -178,8 +179,22 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+ 	struct wireless_dev *wdev;
+ 	struct net_device *ndev;
+ 	struct wiphy *wiphy;
++	unsigned int i;
+ 	int ret;
+ 
++	/* Allocate separately to avoid increasing the order of the large
++	 * exynos_wlbt allocation. No allocation in the HIP4 interrupt path.
++	 */
++	for (i = 0; i < WLBT_SCAN_RING_SIZE; i++) {
++		w->scan_rep_frame[i] = devm_kmalloc(w->dev, WLBT_SCAN_FRAME_MAX, GFP_KERNEL);
++		if (!w->scan_rep_frame[i])
++			return -ENOMEM;
++	}
++	w->scan_rx_frame = devm_kmalloc(w->dev, WLBT_SCAN_FRAME_MAX, GFP_KERNEL);
++	w->scan_report_frame = devm_kmalloc(w->dev, WLBT_SCAN_FRAME_MAX, GFP_KERNEL);
++	if (!w->scan_rx_frame || !w->scan_report_frame)
++		return -ENOMEM;
++
+ 	wiphy = wiphy_new(&wlbt_cfg80211_ops, sizeof(struct exynos_wlbt *));
+ 	wlbt_sae_wiphy = wiphy;
+ 	if (!wiphy)
+@@ -188,6 +203,8 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+ 	*(struct exynos_wlbt **)wiphy_priv(wiphy) = w;
+ 	set_wiphy_dev(wiphy, w->dev);
+ 	wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION);
++	wiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
++	wiphy->reg_notifier = wlbt_reg_notifier;
+ 	wiphy->max_scan_ssids = 1;
+ 	/* A supplicant that attaches IEs to its scan request gets -EINVAL from
+ 	 * cfg80211 when this is left at zero, which looks like a driver that
+@@ -230,6 +247,21 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+ 				      NL80211_EXT_FEATURE_4WAY_HANDSHAKE_STA_1X);
+ 	wiphy->mgmt_stypes = wlbt_mgmt_stypes;
+ 
++	INIT_DELAYED_WORK(&w->scan_work, wlbt_scan_work);
++	INIT_WORK(&w->scan_rep_work, wlbt_scan_rep_work);
++	spin_lock_init(&w->scan_rep_lock);
++	mutex_init(&w->scan_lifecycle_lock);
++	init_completion(&w->scan_cancel_done);
++	init_completion(&w->reg_done);
++
++	w->scan_stopping = false;
++	w->scan_submitting = false;
++	w->scan_fw_done = false;
++	w->scan_finishing = false;
++	w->scan_req = NULL;
++	w->scan_rep_head = 0;
++	w->scan_rep_tail = 0;
++
+ 	ret = wiphy_register(wiphy);
+ 	if (ret)
+ 		goto err_free;
+@@ -253,19 +285,22 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+ 	 * is created outside RTNL and the add never reaches userspace in a shape
+ 	 * NetworkManager accepts.
+ 	 */
++	w->wiphy = wiphy;
++	w->netdev = ndev;
++
+ 	rtnl_lock();
+ 	wiphy_lock(wiphy);
+ 	ret = cfg80211_register_netdevice(ndev);
+ 	wiphy_unlock(wiphy);
+ 	rtnl_unlock();
++
+ 	if (ret) {
++		w->netdev = NULL;
++		w->wiphy = NULL;
+ 		free_netdev(ndev);
+ 		goto err_unregister;
+ 	}
+ 
+-	w->wiphy = wiphy;
+-	w->netdev = ndev;
+-	INIT_DELAYED_WORK(&w->scan_work, wlbt_scan_work);
+ 	INIT_DELAYED_WORK(&w->connect_work, wlbt_connect_work);
+ 	timer_setup(&w->stall_timer, wlbt_stall_check, 0);
+ 	INIT_WORK(&w->stall_report, wlbt_stall_report);
+@@ -275,8 +310,6 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+ 	INIT_WORK(&w->sae_work, wlbt_sae_work);
+ 	spin_lock_init(&w->sae_q_lock);
+ 	INIT_DELAYED_WORK(&w->sae_retry_work, wlbt_sae_retry_work);
+-	INIT_WORK(&w->scan_rep_work, wlbt_scan_rep_work);
+-	spin_lock_init(&w->scan_rep_lock);
+ 	dev_info(w->dev, "registered %s\n", netdev_name(ndev));
+ 	return 0;
+ 
+@@ -293,16 +326,12 @@ void wlbt_unregister_wiphy(struct exynos_wlbt *w)
+ 	if (!w->wiphy)
+ 		return;
+ 
+-	cancel_delayed_work_sync(&w->scan_work);
++	wlbt_scan_shutdown(w);
++
+ 	cancel_work_sync(&w->peer_gone_work);
+ 	cancel_work_sync(&w->sae_work);
+ 	cancel_delayed_work_sync(&w->connect_work);
+-	if (w->scan_req) {
+-		struct cfg80211_scan_info info = { .aborted = true };
+ 
+-		cfg80211_scan_done(w->scan_req, &info);
+-		w->scan_req = NULL;
+-	}
+ 	if (w->netdev) {
+ 		rtnl_lock();
+ 		wiphy_lock(w->wiphy);

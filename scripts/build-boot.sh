@@ -2,6 +2,7 @@
 source "$(dirname "$0")/a51-common.sh"
 mode=${1:-loopback}; [[ $mode == loopback || $mode == native || $mode == recovery ]] || die 'Usage: build-boot.sh loopback|native|recovery'
 verify_revisions
+require_kernel_inputs "$mode"
 need flock
 exec 9>"$WORK/uniloader.lock"; flock -n 9 || die 'uniLoader already building'
 [[ -f $BOOT_TEMPLATE ]] || die "Missing cleaned boot template: $BOOT_TEMPLATE"

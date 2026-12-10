@@ -1,11 +1,7 @@
 # Wi-Fi baseline integration
 
-The overlay on this branch requires the updated Exynos9610 WLBT module. Do not merge or build this branch against the original pinned kernel until the matching kernel source patch series and revision handling are integrated.
+The tracked kernel patch is the byte-preserved cumulative export from upstream `1596c048709041133a33b06499ea42a7cce462d8`. It includes the earlier platform patches, SM5713 MUIC USB type correction, station statistics, scan lifecycle, and 15-second scan watchdog. The overlay enables chained RX extraction, station MIB/counters, and full associated scans. The builder checks kernel input checksums before boot/rootfs packaging.
 
-Validated on SM-A515F: WPA2 with PMF, chained RX/EAPOL delivery, 2.4/5 GHz discovery, firmware scan completion and cancellation, RSSI and PHY rates, indexed TX retries/failures, and full 38-channel associated scanning (6.444 seconds; 100/100 ICMP replies in the concurrent-traffic test). The associated scan watchdog must be 15 seconds; cancellation confirmation timeout remains unchanged.
+Hardware validation of the original module: WPA2 with PMF, 2.4/5 GHz discovery, scan completion and cancellation, RSSI/PHY rates, TX retries/failures, full 38-channel associated scan (6.444 seconds; 100/100 ICMP replies). The integrated image still requires a real build and hardware boot test.
 
-The SM5713 MUIC USB type correction and all earlier local kernel changes must be retained. Export the actual hardware-tested kernel delta before updating the builder's source pin or adding a patch application stage. Do not substitute a partial patch series for the tested tree.
-
-Country synchronization is deferred: setting ID returned firmware success but eliminated 5 GHz discovery. Do not add automatic country initialization or regulatory database initramfs integration in this baseline. Country-specific firmware regulatory enforcement is incomplete. WPA3-SAE and explicit cfg80211 BSS reference handling are also deferred.
-
-Keep stock firmware and credentials outside Git. Validate the completed integration with a clean kernel build, rootfs build, and hardware boot/reconnect/scan test before merging.
+Country synchronization remains incomplete: setting ID eliminated 5 GHz discovery despite firmware success. No automatic country initialization or regulatory database initramfs integration is added. WPA3-SAE and explicit cfg80211 BSS reference handling remain deferred. This is a development baseline, not a general distribution release.
