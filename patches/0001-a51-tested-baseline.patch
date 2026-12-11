@@ -61,6 +61,26 @@ index 000000000..88618a967
 +  - "#io-channel-cells"
 +
 +additionalProperties: false
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt b/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt
+new file mode 100644
+index 000000000..fc2716b82
+--- /dev/null
++++ b/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt
+@@ -0,0 +1,14 @@
++Melfas MSS100 touchscreen (Galaxy A51 bring-up)
++
++Required properties:
++- compatible: "melfas,mss100"
++- reg: I2C slave address (0x48 on Galaxy A51)
++- vdd-supply: controller power supply
++
++Optional properties:
++- irq-gpios: active-low attention GPIO, mapped to a level-low threaded IRQ.
++  On Galaxy A51 this is GPA0-0. If absent or IRQ acquisition fails the driver
++  polls; there is no mandatory interrupt-controller phandle dependency.
++- pinctrl-names, pinctrl-0: default attention pin configuration.
++
++The driver does not configure this IRQ as a system wake source.
 diff --git a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml b/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
 index 364b36151..906be61a3 100644
 --- a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
@@ -235,7 +255,7 @@ index 8f92aa917..ea7af4aae 100644
  
  examples:
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..2c26be5ed 100644
+index 9b3e3d42e..725f300fb 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 @@ -20,6 +20,32 @@ / {
@@ -320,7 +340,15 @@ index 9b3e3d42e..2c26be5ed 100644
  			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
  			alloc-ranges = <0x0 0x80000000 0x80000000>;
  			linux,cma-default;
-@@ -478,18 +530,42 @@ &i2c_6 {
+@@ -437,6 +489,7 @@ &i2c_4 {
+ 	touchscreen@48 {
+ 		compatible = "melfas,mss100";
+ 		reg = <0x48>;
++		irq-gpios = <&gpa0 0 GPIO_ACTIVE_LOW>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&attn_irq>;
+ 		vdd-supply = <&tsp_ldo_en>;
+@@ -478,18 +531,42 @@ &i2c_6 {
  
  /*
   * SM5713 fuel gauge (I2C address 0x71).  The chip also provides the charger
@@ -365,7 +393,7 @@ index 9b3e3d42e..2c26be5ed 100644
  	};
  
  	muic: muic@25 {
-@@ -754,3 +830,47 @@ &cpuclk {
+@@ -754,3 +831,47 @@ &cpuclk {
  &cpuclk0 {
  	samsung,rail-floor-uv = <650000>;
  };
@@ -414,7 +442,7 @@ index 9b3e3d42e..2c26be5ed 100644
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-index b8cbd8cee..ea98b179e 100644
+index b8cbd8cee..8efc479fe 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 @@ -126,7 +126,7 @@ acpm_dvfs: dvfs {
@@ -512,7 +540,31 @@ index b8cbd8cee..ea98b179e 100644
  			#cooling-cells = <2>;
  		};
  	};
-@@ -868,12 +891,12 @@ gpm7-gpio-bank {
+@@ -754,14 +777,18 @@ etc0-gpio-bank {
+ 			#gpio-cells = <2>;
+ 		};
+ 
+-		/*
+-		 * Kept a plain gpio-controller: declaring the EINT domain here made
+-		 * the touchscreen on i2c-4 defer forever (see notes), so the driver
+-		 * polls until that is understood.
+-		 */
++		/* GPA0 has eight dedicated ALIVE EINT parents, like GPA1. */
+ 		gpa0: gpa0-gpio-bank {
+ 			gpio-controller;
+ 			#gpio-cells = <2>;
++			interrupts = <GIC_SPI 0 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 6 IRQ_TYPE_LEVEL_HIGH>,
++				     <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH>;
+ 		};
+ 		gpa1: gpa1-gpio-bank {
+ 			gpio-controller;
+@@ -868,12 +895,12 @@ gpm7-gpio-bank {
  			#gpio-cells = <2>;
  		};
  
@@ -527,7 +579,7 @@ index b8cbd8cee..ea98b179e 100644
  			gpio-controller;
  			#gpio-cells = <2>;
  		};
-@@ -1095,7 +1118,7 @@ gpc2-gpio-bank {
+@@ -1095,7 +1122,7 @@ gpc2-gpio-bank {
  			#gpio-cells = <2>;
  		};
  
@@ -590,31 +642,548 @@ index 59c5459b2..614bdccaa 100644
  	writel(format, dpu->idma + IDMA_IN_CON);
  
  	writel(DECON_WIN_XY(0, 0),
+diff --git a/drivers/gpu/drm/exynos9610/exynos9610_dsim.c b/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
+index fc0a6ca4b..9625eaa9b 100644
+--- a/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
++++ b/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
+@@ -20,8 +20,10 @@
+ #include <linux/delay.h>
+ #include <linux/interrupt.h>
+ #include <linux/io.h>
++#include <linux/iopoll.h>
+ #include <linux/mfd/syscon.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+@@ -141,7 +143,6 @@
+ #define DSIM_CMD_TE_CTRL1		0x088
+ 
+ #define DSIM_FIFOCTRL_EMPTY_RX		BIT(12)
+-#define DSIM_FIFOCTRL_INIT_RX		BIT(2)
+ #define DSIM_FIFOCTRL_EMPTY_PH_SFR	BIT(10)
+ #define DSIM_FIFOCTRL_EMPTY_PL_SFR	BIT(8)
+ 
+@@ -170,6 +171,9 @@
+ 
+ #define DSIM_POLL_TIMEOUT_US		100000
+ #define DSIM_POLL_INTERVAL_US		10
++#define DSIM_DCS_MAX_READ		46
++#define DSIM_DCS_MAX_WORDS		16
++#define DSIM_RX_DRAIN_MAX_WORDS		64
+ 
+ #define DSIM_SWRST_RESET		BIT(0)
+ #define DSIM_DPHY_STATUS_STOP_STATE_CLK	BIT(8)
+@@ -213,7 +217,8 @@ struct exynos9610_dsim {
+ 	atomic64_t te_count;
+ 	atomic64_t te_other;
+ 	unsigned int brightness;
+-	char last_read[240];
++	struct mutex cmd_lock;
++	char last_read[768];
+ 	char last_link[160];
+ };
+ 
+@@ -233,7 +238,7 @@ static int exynos9610_dsim_wait_fifo(struct exynos9610_dsim *dsim, u32 mask)
+ {
+ 	unsigned int timeout = DSIM_POLL_TIMEOUT_US;
+ 
+-	while (!(exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) & mask)) {
++	while ((exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) & mask) != mask) {
+ 		if (!timeout)
+ 			return -ETIMEDOUT;
+ 
+@@ -273,80 +278,186 @@ static int exynos9610_dsim_send(struct exynos9610_dsim *dsim, u32 type, u32 data
+ 	return 0;
+ }
+ 
++/* Drain stale responses without altering the TX FIFO controls. */
++static int exynos9610_dsim_drain_rx(struct exynos9610_dsim *dsim)
++{
++	unsigned int i;
++
++	for (i = 0; i < DSIM_RX_DRAIN_MAX_WORDS; i++) {
++		if (exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) &
++		    DSIM_FIFOCTRL_EMPTY_RX)
++			return 0;
++		exynos9610_dsim_read(dsim, DSIM_RXFIFO);
++	}
++
++	return (exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) &
++		DSIM_FIFOCTRL_EMPTY_RX) ? 0 : -EOVERFLOW;
++}
++
+ /*
+- * Read DCS registers back from the panel through the inherited link.  The
+- * command does not change link or panel state, so it is the first DSIM write
+- * that is safe to perform on a running system: it either proves the packet
+- * path works or times out with the SFR state reported.
++ * On the inherited A51 link BTA_TOUT is often asserted together with a
++ * valid RX_DATA_DONE. It can also precede a long response. Wait for real
++ * completion (or a software deadline), then validate the packet.
++ * Hold cmd_lock across the complete request and FIFO collection.
+  */
+ static int exynos9610_dsim_dcs_read(struct exynos9610_dsim *dsim, u8 cmd,
+ 				    u8 len, u32 *words, unsigned int max_words,
+ 				    unsigned int *nwords)
+ {
+-	unsigned int timeout, count = 0;
+-	u32 intsrc;
++	unsigned int count = 0;
++	u32 intsrc = 0, old_mask, mask;
+ 	int ret;
+ 
+-	/* Tell the peripheral how many bytes we are going to read back */
+-	ret = exynos9610_dsim_send(dsim, MIPI_DSI_SET_MAXIMUM_RETURN_PACKET_SIZE,
+-				   len, 0, false, NULL, 0);
+-	if (ret)
+-		return ret;
+-
+-	/* Start from an empty receive FIFO, the boot chain may have left data */
+-	writel(DSIM_FIFOCTRL_INIT_RX, dsim->base + DSIM_FIFOCTRL);
+-
+-	writel(DSIM_INTSRC_RX_DATA_DONE | DSIM_INTSRC_RX_ACK |
+-	       DSIM_INTSRC_RX_TE | DSIM_INTSRC_BTA_TOUT |
+-	       DSIM_INTSRC_LPRX_TOUT | DSIM_INTSRC_ERR_RX_ECC |
+-	       DSIM_INTSRC_RX_CRC, dsim->base + DSIM_INTSRC);
++	lockdep_assert_held(&dsim->cmd_lock);
++	*nwords = 0;
++	dsim->last_intsrc = 0;
++	if (!len || len > DSIM_DCS_MAX_READ)
++		return -EINVAL;
+ 
+ 	/*
+-	 * From here to the acknowledgement below the poll owns the
+-	 * INTSRC bits, so the interrupt handler leaves them alone.
++	 * Prevent the IRQ handler from consuming the status bits, including
++	 * one handler that may already have sampled polling == 0.
+ 	 */
+ 	atomic_set(&dsim->polling, 1);
++	old_mask = exynos9610_dsim_read(dsim, DSIM_INTMSK);
++	writel(old_mask | DSIM_INTSRC_POLL, dsim->base + DSIM_INTMSK);
++	if (dsim->irq > 0)
++		synchronize_irq(dsim->irq);
++
++	ret = exynos9610_dsim_drain_rx(dsim);
++	if (ret)
++		goto out;
++	writel(DSIM_INTSRC_POLL, dsim->base + DSIM_INTSRC);
++
++	ret = exynos9610_dsim_wait_fifo(dsim, DSIM_FIFOCTRL_EMPTY_PH_SFR |
++				       DSIM_FIFOCTRL_EMPTY_PL_SFR);
++	if (ret)
++		goto out;
++	ret = exynos9610_dsim_send(dsim, MIPI_DSI_SET_MAXIMUM_RETURN_PACKET_SIZE,
++				   len, 0, false, NULL, 0);
++	if (ret)
++		goto out;
+ 	ret = exynos9610_dsim_send(dsim, MIPI_DSI_DCS_READ, cmd, 0, true, NULL, 0);
+-	if (ret) {
+-		atomic_set(&dsim->polling, 0);
+-		return ret;
++	if (ret)
++		goto out;
++
++	ret = read_poll_timeout(exynos9610_dsim_read, intsrc,
++				intsrc & (DSIM_INTSRC_RX_DATA_DONE |
++					  DSIM_INTSRC_ERR_RX_ECC |
++					  DSIM_INTSRC_RX_CRC),
++				DSIM_POLL_INTERVAL_US, DSIM_POLL_TIMEOUT_US,
++				false, dsim, DSIM_INTSRC);
++	if (ret)
++		goto out;
++
++	if (!(intsrc & DSIM_INTSRC_RX_DATA_DONE) ||
++	    (intsrc & (DSIM_INTSRC_RX_CRC | DSIM_INTSRC_ERR_RX_ECC |
++		       DSIM_INTSRC_LPRX_TOUT))) {
++		ret = -EIO;
++		goto out;
+ 	}
+ 
+-	timeout = DSIM_POLL_TIMEOUT_US;
+-	for (;;) {
+-		intsrc = exynos9610_dsim_read(dsim, DSIM_INTSRC);
+-		if (intsrc & (DSIM_INTSRC_RX_DATA_DONE | DSIM_INTSRC_BTA_TOUT |
+-			      DSIM_INTSRC_LPRX_TOUT | DSIM_INTSRC_RX_CRC |
+-			      DSIM_INTSRC_ERR_RX_ECC))
+-			break;
+-
+-		if (!timeout) {
+-			atomic_set(&dsim->polling, 0);
+-			return -ETIMEDOUT;
++	while (!(exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) &
++		 DSIM_FIFOCTRL_EMPTY_RX)) {
++		if (count == max_words) {
++			ret = -EOVERFLOW;
++			goto out;
+ 		}
++		words[count++] = exynos9610_dsim_read(dsim, DSIM_RXFIFO);
++	}
++	if (!count)
++		ret = -EIO;
+ 
+-		usleep_range(DSIM_POLL_INTERVAL_US, 2 * DSIM_POLL_INTERVAL_US);
+-		timeout -= DSIM_POLL_INTERVAL_US;
++out:
++	intsrc |= exynos9610_dsim_read(dsim, DSIM_INTSRC);
++	dsim->last_intsrc = intsrc;
++	if (!ret && (intsrc & (DSIM_INTSRC_RX_CRC |
++			       DSIM_INTSRC_ERR_RX_ECC | DSIM_INTSRC_LPRX_TOUT)))
++		ret = -EIO;
++	if (ret) {
++		dev_warn(dsim->dev,
++			 "DCS %02x/%u RX failed: %d intsrc=%#010x fifo=%#010x timeout=%#010x\n",
++			 cmd, len, ret, intsrc,
++			 exynos9610_dsim_read(dsim, DSIM_FIFOCTRL),
++			 exynos9610_dsim_read(dsim, DSIM_TIMEOUT));
++		/* Give an in-flight response time to reach the FIFO. */
++		usleep_range(2000, 3000);
++		if (exynos9610_dsim_drain_rx(dsim))
++			dev_warn(dsim->dev, "DCS RX FIFO did not drain\n");
++	} else {
++		*nwords = count;
+ 	}
+ 
+-	writel(intsrc, dsim->base + DSIM_INTSRC);
++	writel(DSIM_INTSRC_POLL, dsim->base + DSIM_INTSRC);
++	mask = exynos9610_dsim_read(dsim, DSIM_INTMSK);
++	writel((mask & ~DSIM_INTSRC_POLL) | (old_mask & DSIM_INTSRC_POLL),
++	       dsim->base + DSIM_INTMSK);
+ 	atomic_set(&dsim->polling, 0);
+ 
+-	dsim->last_intsrc = intsrc;
++	return ret;
++}
+ 
+-	if (!(intsrc & DSIM_INTSRC_RX_DATA_DONE))
+-		return (intsrc & DSIM_INTSRC_BTA_TOUT) ? -ETIMEDOUT : -EIO;
++/* Optional RX framing words, but never swallow a nonzero ACK error. */
++static bool exynos9610_dsim_rx_metadata(u32 word)
++{
++	u32 type = word & 0x3f;
+ 
+-	while (!(exynos9610_dsim_read(dsim, DSIM_FIFOCTRL) & DSIM_FIFOCTRL_EMPTY_RX)) {
+-		if (count == max_words)
+-			break;
++	return type == MIPI_DSI_RX_END_OF_TRANSMISSION ||
++		(type == MIPI_DSI_RX_ACKNOWLEDGE_AND_ERROR_REPORT &&
++		 !(word & 0x00ffff00));
++}
+ 
+-		words[count++] = exynos9610_dsim_read(dsim, DSIM_RXFIFO);
+-	}
++/*
++ * Require exactly one DCS response of the requested size. In particular,
++ * a long-packet word count must never be returned as one-byte DCS data.
++ * Do not touch the destination until all framing has been checked.
++ */
++static int exynos9610_dsim_decode_dcs(const u32 *words, unsigned int nwords,
++				    u8 *rx, unsigned int len)
++{
++	unsigned int pos = 0, data_words = 0, i;
++	u32 header, type;
+ 
+-	*nwords = count;
++	if (!len || len > DSIM_DCS_MAX_READ || nwords > DSIM_DCS_MAX_WORDS)
++		return -EINVAL;
++	while (pos < nwords && exynos9610_dsim_rx_metadata(words[pos]))
++		pos++;
++	if (pos == nwords)
++		return -EIO;
++
++	header = words[pos++];
++	type = header & 0x3f;
++	switch (type) {
++	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_1BYTE:
++		if (len != 1)
++			return -EIO;
++		break;
++	case MIPI_DSI_RX_DCS_SHORT_READ_RESPONSE_2BYTE:
++		if (len != 2)
++			return -EIO;
++		break;
++	case MIPI_DSI_RX_DCS_LONG_READ_RESPONSE:
++		if (len < 3 || ((header >> 8) & 0xffff) != len)
++			return -EIO;
++		data_words = DIV_ROUND_UP(len, 4);
++		break;
++	default:
++		return -EIO;
++	}
+ 
+-	return 0;
++	if (data_words > nwords - pos)
++		return -EIO;
++	for (i = pos + data_words; i < nwords; i++)
++		if (!exynos9610_dsim_rx_metadata(words[i]))
++			return -EIO;
++
++	for (i = 0; i < len; i++) {
++		if (data_words)
++			rx[i] = (words[pos + i / 4] >> (8 * (i % 4))) & 0xff;
++		else
++			rx[i] = (header >> (8 * (i + 1))) & 0xff;
++	}
++	return len;
+ }
+ 
+ /*
+@@ -924,6 +1035,7 @@ static int exynos9610_dsim_set_brightness(struct exynos9610_dsim *dsim,
+ 	const u8 *hbm = index > EA8076_BRIGHTNESS_UI_MAX ? hbm_on : hbm_off;
+ 	int ret;
+ 
++	guard(mutex)(&dsim->cmd_lock);
+ 	ret = exynos9610_dsim_write(dsim, unlock, sizeof(unlock));
+ 	if (ret)
+ 		return ret;
+@@ -1047,6 +1159,7 @@ static ssize_t exynos9610_dsim_raw_write(struct file *file,
+ 	if (!i)
+ 		return -EINVAL;
+ 
++	guard(mutex)(&dsim->cmd_lock);
+ 	ret = exynos9610_dsim_write(dsim, data, i);
+ 	scnprintf(dsim->last_read, sizeof(dsim->last_read),
+ 		  "write %u bytes: %s (%d), intsrc=0x%08x\n", i,
+@@ -1095,11 +1208,12 @@ static ssize_t exynos9610_dsim_host_transfer(struct mipi_dsi_host *host,
+ 	struct exynos9610_dsim *dsim =
+ 		container_of(host, struct exynos9610_dsim, host);
+ 	const u8 *tx = msg->tx_buf;
+-	u32 words[8];
++	u32 words[DSIM_DCS_MAX_WORDS];
+ 	unsigned int nwords = 0;
+ 	u32 d0 = 0, d1 = 0;
+ 	int ret;
+ 
++	guard(mutex)(&dsim->cmd_lock);
+ 	if (msg->tx_len > 0)
+ 		d0 = tx[0];
+ 	if (msg->tx_len > 1)
+@@ -1108,21 +1222,26 @@ static ssize_t exynos9610_dsim_host_transfer(struct mipi_dsi_host *host,
+ 	if (msg->rx_buf) {
+ 		if (msg->type != MIPI_DSI_DCS_READ)
+ 			return -EOPNOTSUPP;
++		if (!msg->rx_len || msg->rx_len > DSIM_DCS_MAX_READ)
++			return -EINVAL;
+ 
+ 		ret = exynos9610_dsim_dcs_read(dsim, d0, msg->rx_len, words,
+ 					       ARRAY_SIZE(words), &nwords);
+ 		if (ret)
+ 			return ret;
+ 
+-		if (nwords) {
+-			u8 *rx = msg->rx_buf;
+-			unsigned int i, len = min(msg->rx_len, 3u);
++		ret = exynos9610_dsim_decode_dcs(words, nwords, msg->rx_buf,
++						 msg->rx_len);
++		if (ret < 0)
++			dev_warn(dsim->dev,
++				 "DCS %02x/%zu invalid RX: %d intsrc=%#010x words=%u\n",
++				 d0, msg->rx_len, ret, dsim->last_intsrc, nwords);
++		else if (d0 == 0xb7 && msg->rx_len == 46)
++			dev_info(dsim->dev,
++				 "DCS b7/46 RX complete: intsrc=%#010x words=%u\n",
++				 dsim->last_intsrc, nwords);
+ 
+-			for (i = 0; i < len; i++)
+-				rx[i] = (words[0] >> (8 * (i + 1))) & 0xff;
+-		}
+-
+-		return nwords ? msg->rx_len : 0;
++		return ret;
+ 	}
+ 
+ 	switch (msg->type) {
+@@ -1299,9 +1418,9 @@ static ssize_t exynos9610_dsim_dcs_write(struct file *file,
+ {
+ 	struct seq_file *seq = file->private_data;
+ 	struct exynos9610_dsim *dsim = seq->private;
+-	u32 words[16];
+-	unsigned int nwords = 0, i;
+-	u8 args[32], cmd, count;
++	u32 words[DSIM_DCS_MAX_WORDS];
++	unsigned int nwords = 0, i, count;
++	u8 args[32], cmd, payload[DSIM_DCS_MAX_READ];
+ 	char *buf;
+ 	int ret, n;
+ 
+@@ -1309,22 +1428,23 @@ static ssize_t exynos9610_dsim_dcs_write(struct file *file,
+ 	if (IS_ERR(buf))
+ 		return PTR_ERR(buf);
+ 
+-	ret = sscanf(buf, "%hhx %hhu", &cmd, &count);
++	ret = sscanf(buf, "%hhx %u", &cmd, &count);
+ 	kfree(buf);
+ 	if (ret < 1)
+ 		return -EINVAL;
+ 
+ 	if (ret < 2)
+ 		count = 1;
+-	if (count == 0 || count > 4)
++	if (count == 0 || count > DSIM_DCS_MAX_READ)
+ 		return -EINVAL;
+ 
++	guard(mutex)(&dsim->cmd_lock);
+ 	ret = exynos9610_dsim_dcs_read(dsim, cmd, count, words, ARRAY_SIZE(words),
+ 				       &nwords);
+ 	if (ret) {
+ 		scnprintf(dsim->last_read, sizeof(dsim->last_read),
+ 			  "0x%02x: failed (%d), intsrc=0x%08x fifoctrl=0x%08x\n",
+-			  cmd, ret, exynos9610_dsim_read(dsim, DSIM_INTSRC),
++			  cmd, ret, dsim->last_intsrc,
+ 			  exynos9610_dsim_read(dsim, DSIM_FIFOCTRL));
+ 		return len;
+ 	}
+@@ -1337,7 +1457,13 @@ static ssize_t exynos9610_dsim_dcs_write(struct file *file,
+ 			       " [type=0x%02x data=0x%02x 0x%02x 0x%02x]",
+ 			       words[i] & 0xff, (words[i] >> 8) & 0xff,
+ 			       (words[i] >> 16) & 0xff, (words[i] >> 24) & 0xff);
+-	scnprintf(dsim->last_read + n, sizeof(dsim->last_read) - n, "\n");
++	ret = exynos9610_dsim_decode_dcs(words, nwords, payload, count);
++	if (ret < 0)
++		scnprintf(dsim->last_read + n, sizeof(dsim->last_read) - n,
++			  "\ndecode failed: %d\n", ret);
++	else
++		scnprintf(dsim->last_read + n, sizeof(dsim->last_read) - n,
++			  "\npayload: %*ph\n", ret, payload);
+ 
+ 	return len;
+ }
+@@ -1346,7 +1472,7 @@ static int exynos9610_dsim_dcs_show(struct seq_file *seq, void *unused)
+ {
+ 	struct exynos9610_dsim *dsim = seq->private;
+ 
+-	seq_puts(seq, "Write \"<cmd> [len]\" (hex cmd, 1-4 byte read).\n");
++	seq_puts(seq, "Write \"<cmd> [len]\" (hex cmd, 1-46 byte read).\n");
+ 	seq_printf(seq, "last: %s", dsim->last_read[0] ? dsim->last_read : "(none)\n");
+ 
+ 	return 0;
+@@ -1425,6 +1551,7 @@ static int exynos9610_dsim_probe(struct platform_device *pdev)
+ 	if (!dsim)
+ 		return -ENOMEM;
+ 
++	mutex_init(&dsim->cmd_lock);
+ 	dsim->dev = &pdev->dev;
+ 	dsim->base = devm_platform_ioremap_resource(pdev, 0);
+ 	if (IS_ERR(dsim->base))
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index e3d083c43..300e9b913 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -793,6 +793,15 @@ config DRM_PANEL_SAMSUNG_EA8076
+ 	  found in the Galaxy A51 (SM-A515F).  The panel runs in MIPI command
+ 	  mode and takes its brightness through DCS 0x51.
+ 
++config DRM_PANEL_SAMSUNG_EA8076_COLD_TEST
++	bool "Galaxy A51 AMOLED cold initialization test"
++	depends on DRM_PANEL_SAMSUNG_EA8076
++	help
++	  Request variant-checked EA8076/S6E3FA9 initialization on the A51.
++	  EA8076 requires a successful ELVSS calibration read before rail-off.
++	  Keep disabled for the known-good inherited panel path.
++	  The panel_samsung_ea8076.inherit=1 kernel parameter overrides this.
++
+ config DRM_PANEL_SAMSUNG_S6D16D0
+ 	tristate "Samsung S6D16D0 DSI video mode panel"
+ 	depends on OF
 diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
-index 9ac1a9670..855e4ff17 100644
+index 9ac1a9670..963c298ab 100644
 --- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
 +++ b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
-@@ -80,6 +80,13 @@ static const u16 ea8076_brightness_table[EA8076_BRIGHTNESS_MAX + 1] = {
+@@ -1,16 +1,15 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * Samsung EA8076 AMOLED panel driver (1080x2400, MIPI command mode).
++ * Galaxy A51 AMOLED panel driver (1080x2400, MIPI command mode).
+  *
+  * Found on the Galaxy A51 (SM-A515F, Exynos 9611), panel model AMS646UJ09.
+  * The panel is a video-less command mode device: it keeps the last frame in its
+  * own memory, so the host pushes a frame only when the display controller has
+  * new content and the panel answers with a tearing effect packet.
+  *
+- * The power-on sequence below is the one the vendor driver sends in
+- * ea8076_init() (downstream dpu20/panels/ea8076_a51_lcd_ctrl.c); it has been
+- * verified verbatim against the running panel through the DSIM debugfs packet
+- * path before being moved here.
++ * Cold sequences follow ea8076_init()/s6e3fa9_init() and the corresponding
++ * vendor board power sequences. Unknown IDs retain inherited state.
++ * EA8076 requires per-panel ELVSS calibration captured before rail-off.
+  *
+  * Brightness uses a 10 bit code in DCS 0x51, mapped from the 0..365 branch
+  * index by the vendor's brightness curve.  Index 255 is the UI maximum; above
+@@ -22,8 +21,10 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/string.h>
+ 
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
+@@ -46,6 +47,7 @@
+ #define EA8076_DCS_WRITE_HBM		0x53
+ #define EA8076_DCS_WRITE_ACL		0x55
+ 
++/* Both vendor A51 panels have identical 0..365 brightness tables. */
+ static const u16 ea8076_brightness_table[EA8076_BRIGHTNESS_MAX + 1] = {
+ 	3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36,
+ 	39, 42, 45, 48, 52, 55, 59, 62, 66, 69, 73, 77,
+@@ -80,7 +82,21 @@ static const u16 ea8076_brightness_table[EA8076_BRIGHTNESS_MAX + 1] = {
  	386, 389, 393, 397, 400, 404,
  };
  
+-/**
 +/*
 + * Take the panel over as the boot loader left it, without reset,
-+ * rails or init sequence.  ea8076.inherit=0 restores the driver's own bring-up.
++ * rails or init sequence. Cold test config or panel_samsung_ea8076.inherit=0
++ * requests a variant-checked cold start.
 + */
-+static bool inherit = true;
++static bool inherit = !IS_ENABLED(CONFIG_DRM_PANEL_SAMSUNG_EA8076_COLD_TEST);
 +module_param(inherit, bool, 0444);
 +
- /**
++enum a51_panel_variant {
++	A51_PANEL_UNKNOWN,
++	A51_PANEL_S6E3FA9,
++	A51_PANEL_EA8076,
++};
++
++/*
   * struct ea8076 - panel instance
   * @panel: DRM panel
-@@ -107,23 +114,21 @@ static const struct {
+  * @dsi: DSI device on the inherited link
+@@ -95,6 +111,15 @@ struct ea8076 {
+ 	struct gpio_desc *enable_gpio[2];
+ 	struct gpio_desc *reset_gpio;
+ 	bool prepared;
++	bool enabled;
++	bool inherited;
++	bool mode_decided;
++	bool cold_off;
++	u8 id[3];
++	enum a51_panel_variant variant;
++	u8 elvss_otp[2];
++	bool elvss_valid;
++	struct mutex lock;
+ 	unsigned int brightness;
+ };
+ 
+@@ -103,27 +128,59 @@ static inline struct ea8076 *panel_to_ea8076(struct drm_panel *panel)
+ 	return container_of(panel, struct ea8076, panel);
+ }
+ 
+-static const struct {
++struct a51_panel_cmd {
  	u8 len;
  	u8 data[16];
- } ea8076_init_sequence[] = {
+-} ea8076_init_sequence[] = {
++};
++
++static const struct a51_panel_cmd s6e3fa9_init_sequence[] = {
 +	/*
-+	 * This A51 (lcdtype 0x800042) carries Samsung's S6E3FA9 panel, not the
-+	 * EA8076: the vendor selects EA8076 only if (lcdtype & 0xc0) == 0x80.
++	 * Reference lcdtype 0x800042 selects S6E3FA9. Do not assume this is
++	 * the physical panel: require the vendor DCS 04 ID before rail-off.
 +	 * Common settings from s6e3fa9_init() in s6e3fa9_a51_lcd_ctrl.c.
 +	 */
  	{ 3, { 0xf0, 0x5a, 0x5a } },		/* unlock level 2 */
@@ -622,109 +1191,656 @@ index 9ac1a9670..855e4ff17 100644
  	{ 5, { 0x2a, 0x00, 0x00, 0x04, 0x37 } },	/* column 0..1079 */
  	{ 5, { 0x2b, 0x00, 0x00, 0x09, 0x5f } },	/* row 0..2399 */
 -	{ 12, { 0xe9, 0x11, 0x65, 0x98, 0x96, 0x80, 0xa9, 0x12, 0x8c, 0x00, 0x1a, 0xb8 } },
--	{ 14, { 0xe1, 0x00, 0x00, 0x02, 0x10, 0x10, 0x10, 0x00,
--		0x00, 0x20, 0x00, 0x00, 0x01, 0x19 } },
--	{ 2, { 0xe0, 0x01 } },			/* vsync */
--	{ 3, { 0xe3, 0x57, 0x12 } },		/* power control */
--	{ 2, { 0xb0, 0x03 } },
--	{ 2, { 0xd4, 0x40 } },
--	{ 2, { 0xb0, 0xcc } },
--	{ 4, { 0xb9, 0x55, 0x27, 0x65 } },	/* ACL setting */
--	{ 2, { 0xb0, 0xd7 } },
--	{ 8, { 0xb9, 0x02, 0x61, 0x24, 0x49, 0x41, 0xff, 0x00 } },
 +	{ 9, { 0xb9, 0x00, 0x00, 0x14, 0x18, 0x00, 0x00, 0x00, 0x10 } }, /* touch vsync */
 +	{ 2, { 0xe5, 0x13 } },			/* error flag enable */
 +	{ 4, { 0xed, 0x00, 0x4c, 0x40 } },	/* error flag setting */
 +	{ 3, { 0xcc, 0x5c, 0x50 } },		/* panel crack detect */
 +	{ 10, { 0xc2, 0x1b, 0x41, 0xb0, 0x0e, 0x00, 0x1e, 0x5a, 0x1e, 0x1e } }, /* partial update */
 +	{ 10, { 0xc5, 0x0d, 0x10, 0x64, 0x1e, 0x15, 0x05, 0x00, 0x23, 0x50 } }, /* FFC */
- 	{ 3, { 0xf0, 0xa5, 0xa5 } },		/* lock level 2 */
++	{ 3, { 0xf0, 0xa5, 0xa5 } },		/* lock level 2 */
++};
++
++/* Non-factory ea8076_init(), ea8076_a51_param.h, in vendor order. */
++static const struct a51_panel_cmd ea8076_init_sequence[] = {
++	{ 3, { 0xf0, 0x5a, 0x5a } },
++	{ 3, { 0xfc, 0x5a, 0x5a } },
++	{ 5, { 0x2a, 0x00, 0x00, 0x04, 0x37 } },
++	{ 5, { 0x2b, 0x00, 0x00, 0x09, 0x5f } },
++	{ 12, { 0xe9, 0x11, 0x65, 0x98, 0x96, 0x80, 0xa9, 0x12,
++		0x8c, 0x00, 0x1a, 0xb8 } },
+ 	{ 14, { 0xe1, 0x00, 0x00, 0x02, 0x10, 0x10, 0x10, 0x00,
+ 		0x00, 0x20, 0x00, 0x00, 0x01, 0x19 } },
+-	{ 2, { 0xe0, 0x01 } },			/* vsync */
+-	{ 3, { 0xe3, 0x57, 0x12 } },		/* power control */
++	{ 2, { 0xe0, 0x01 } },
++	{ 3, { 0xe3, 0x57, 0x12 } },
+ 	{ 2, { 0xb0, 0x03 } },
+ 	{ 2, { 0xd4, 0x40 } },
+ 	{ 2, { 0xb0, 0xcc } },
+-	{ 4, { 0xb9, 0x55, 0x27, 0x65 } },	/* ACL setting */
++	{ 4, { 0xb9, 0x55, 0x27, 0x65 } },
+ 	{ 2, { 0xb0, 0xd7 } },
+ 	{ 8, { 0xb9, 0x02, 0x61, 0x24, 0x49, 0x41, 0xff, 0x00 } },
+-	{ 3, { 0xf0, 0xa5, 0xa5 } },		/* lock level 2 */
 -	{ 3, { 0xfc, 0xa5, 0xa5 } },		/* lock level 3 */
++	{ 3, { 0xf0, 0xa5, 0xa5 } },
++	{ 3, { 0xfc, 0xa5, 0xa5 } },
++};
++
++/* Vendor SEQ_ELVSS_SET: 46 parameters, including OTP at positions 8/9. */
++static const u8 ea8076_elvss_template[] = {
++	0xb7, 0x01, 0x53, 0x28, 0x4d, 0x00, 0x96, 0x04,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x02,
++	0x02, 0x42, 0x43, 0x43, 0x43, 0x43, 0x43, 0x83,
++	0xc3, 0x83, 0xc3, 0x83, 0xc3, 0x23, 0x03, 0x03,
++	0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
++	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
  };
  
  static int ea8076_dcs_write(struct ea8076 *ctx, const u8 *data, size_t len)
-@@ -225,6 +230,20 @@ static void ea8076_power_off(struct ea8076 *ctx)
+@@ -132,96 +189,234 @@ static int ea8076_dcs_write(struct ea8076 *ctx, const u8 *data, size_t len)
+ 	ssize_t ret;
+ 
+ 	ret = mipi_dsi_dcs_write_buffer(dsi, data, len);
+-	if (ret < 0) {
++	if (ret < 0 || (!ctx->inherited && ret != len)) {
+ 		dev_err(&dsi->dev, "failed to write DCS 0x%02x: %zd\n",
+ 			data[0], ret);
+-		return ret;
++		return ret < 0 ? ret : -EIO;
  	}
+ 
+ 	return 0;
  }
  
-+static void ea8076_log_id(struct ea8076 *ctx, const char *when)
+-static int ea8076_write_brightness(struct ea8076 *ctx, unsigned int index)
++/*
++ * Capture the same B7 OTP bytes as vendor ea8076_read_elvss(), while
++ * the inherited panel is still running. Never synthesize OTP defaults.
++ */
++static int ea8076_read_elvss(struct ea8076 *ctx)
+ {
+-	unsigned int value = ea8076_brightness_table[index];
+-	u8 brightness[3] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS,
+-			     (value >> 8) & 0x3, value & 0xff };
+-	u8 hbm = index > EA8076_BRIGHTNESS_UI_MAX ? 0xe8 : 0x28;
+-	u8 sequence[] = { EA8076_DCS_TEST_KEY_ON_F0, 0x5a, 0x5a };
++	static const u8 unlock[] = { 0xf0, 0x5a, 0x5a };
++	static const u8 lock[] = { 0xf0, 0xa5, 0xa5 };
++	u8 buf[sizeof(ea8076_elvss_template) - 1] = { 0 };
++	ssize_t n;
++	int ret, lock_ret, attempt;
+ 
+-	if (!ctx->prepared)
+-		return 0;
++	ctx->elvss_valid = false;
++	ret = ea8076_dcs_write(ctx, unlock, sizeof(unlock));
++	if (!ret) {
++		/* Match the vendor's two total attempts, with bounded settling. */
++		usleep_range(5000, 6000);
++		for (attempt = 0; attempt < 2; attempt++) {
++			memset(buf, 0, sizeof(buf));
++			n = mipi_dsi_dcs_read(ctx->dsi, 0xb7, buf, sizeof(buf));
++			ret = n == sizeof(buf) ? 0 : (n < 0 ? n : -EIO);
++			if (!ret && (!memchr_inv(buf, 0, sizeof(buf)) ||
++				     !memchr_inv(buf, 0xff, sizeof(buf))))
++				ret = -EIO;
++			if (!ret)
++				break;
++			dev_warn(&ctx->dsi->dev, "EA8076 ELVSS attempt %d/2 failed: %d\n",
++				 attempt + 1, ret);
++			if (!attempt)
++				usleep_range(10000, 12000);
++		}
++	}
++	lock_ret = ea8076_dcs_write(ctx, lock, sizeof(lock));
++	if (lock_ret)
++		dev_err(&ctx->dsi->dev, "EA8076 ELVSS test-key lock failed: %d\n",
++			lock_ret);
++	ret = ret ?: lock_ret;
++	if (ret) {
++		dev_warn(&ctx->dsi->dev, "EA8076 ELVSS calibration unavailable: %d\n", ret);
++		return ret;
++	}
++	ctx->elvss_otp[0] = buf[7];
++	ctx->elvss_otp[1] = buf[8];
++	ctx->elvss_valid = true;
++	dev_info(&ctx->dsi->dev, "EA8076 ELVSS OTP captured: %*ph\n",
++		 2, ctx->elvss_otp);
++	return 0;
++}
+ 
+-	if (ea8076_dcs_write(ctx, sequence, sizeof(sequence)))
+-		return -EIO;
++/* Vendor normal UI range; room-temperature qualification only. */
++static int ea8076_write_brightness(struct ea8076 *ctx, unsigned int index)
 +{
++	static const u8 unlock[] = { 0xf0, 0x5a, 0x5a };
++	static const u8 lock[] = { 0xf0, 0xa5, 0xa5 };
++	static const u8 hbm_off[] = { 0x53, 0x28 };
++	/* NORMAL_TEMPERATURE=25, ELVSS table[0..255]=0x16. */
++	static const u8 elvss[] = { 0xb5, 0x19, 0x8d, 0x16 };
++	u8 ea_elvss[sizeof(ea8076_elvss_template)];
++	static const u8 acl[] = { 0x55, 0x03 };
++	unsigned int value;
++	u8 brightness[3];
++	int ret, lock_ret;
++
++	index = min(index, (unsigned int)EA8076_BRIGHTNESS_UI_MAX);
++	value = ea8076_brightness_table[index];
++	brightness[0] = MIPI_DCS_SET_DISPLAY_BRIGHTNESS;
++	brightness[1] = (value >> 8) & 0x3;
++	brightness[2] = value & 0xff;
++
++	if (ctx->variant == A51_PANEL_EA8076) {
++		if (!ctx->elvss_valid)
++			return -EIO;
++		memcpy(ea_elvss, ea8076_elvss_template, sizeof(ea_elvss));
++		/* Normal UI ELVSS offset 0x96; TSET=25 C (vendor default). */
++		ea_elvss[8] = ctx->elvss_otp[0];
++		ea_elvss[9] = ctx->elvss_otp[1];
++		ea_elvss[46] = 0x19;
++	}
++	ret = ea8076_dcs_write(ctx, unlock, sizeof(unlock));
++	if (!ret)
++		ret = ea8076_dcs_write(ctx, hbm_off, sizeof(hbm_off));
++	if (!ret) {
++		if (ctx->variant == A51_PANEL_EA8076)
++			ret = ea8076_dcs_write(ctx, ea_elvss, sizeof(ea_elvss));
++		else
++			ret = ea8076_dcs_write(ctx, elvss, sizeof(elvss));
++	}
++	if (!ret)
++		ret = ea8076_dcs_write(ctx, brightness, sizeof(brightness));
++	if (!ret)
++		ret = ea8076_dcs_write(ctx, acl, sizeof(acl));
++	lock_ret = ea8076_dcs_write(ctx, lock, sizeof(lock));
++	return ret ?: lock_ret;
++}
++
++/* Logical reset is active low. Follow the selected vendor board timing. */
++static int ea8076_power_on(struct ea8076 *ctx)
++{
++	int ret;
+ 
+-	sequence[0] = EA8076_DCS_WRITE_HBM;
+-	sequence[1] = hbm;
+-	if (ea8076_dcs_write(ctx, sequence, 2))
+-		return -EIO;
++	ctx->cold_off = false;
++	ret = gpiod_direction_output(ctx->enable_gpio[0], 1);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++	ret = gpiod_direction_output(ctx->enable_gpio[1], 1);
++	if (ret)
++		return ret;
++	usleep_range(10000, 11000);
++	ret = gpiod_direction_output(ctx->reset_gpio, 0);
++	if (ret)
++		return ret;
++	if (ctx->variant == A51_PANEL_EA8076)
++		usleep_range(1000, 2000);
++	else
++		usleep_range(10000, 11000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
++	usleep_range(1000, 2000);
++	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
++	usleep_range(10000, 11000);
++	return 0;
++}
+ 
+-	if (ea8076_dcs_write(ctx, brightness, sizeof(brightness)))
+-		return -EIO;
++static int ea8076_power_off(struct ea8076 *ctx)
++{
++	int ret, err;
+ 
+-	sequence[0] = EA8076_DCS_WRITE_ACL;
+-	sequence[1] = 0x00;
+-	if (ea8076_dcs_write(ctx, sequence, 2))
+-		return -EIO;
++	ret = gpiod_direction_output(ctx->reset_gpio, 1);
++	if (ctx->variant == A51_PANEL_EA8076)
++		usleep_range(10000, 11000);
++	else
++		usleep_range(5000, 6000);
++	err = gpiod_direction_output(ctx->enable_gpio[0], 0);
++	if (!ret)
++		ret = err;
++	usleep_range(5000, 6000);
++	err = gpiod_direction_output(ctx->enable_gpio[1], 0);
++	if (!ret)
++		ret = err;
++	usleep_range(5000, 6000);
++	ctx->cold_off = !ret;
++	if (ret)
++		dev_err(&ctx->dsi->dev, "panel rail-off failed: %d\n", ret);
++	return ret;
++}
+ 
+-	sequence[0] = EA8076_DCS_TEST_KEY_OFF_F0;
+-	sequence[1] = 0xa5;
+-	sequence[2] = 0xa5;
++/* Wait for sleep-in even on a reported DCS transport failure. */
++static int ea8076_cold_sleep(struct ea8076 *ctx, bool display_off)
++{
++	static const u8 off = MIPI_DCS_SET_DISPLAY_OFF;
++	static const u8 sleep = MIPI_DCS_ENTER_SLEEP_MODE;
++	int ret = 0, err;
+ 
+-	return ea8076_dcs_write(ctx, sequence, 3);
++	if (display_off) {
++		ret = ea8076_dcs_write(ctx, &off, 1);
++		msleep(20);
++	}
++	err = ea8076_dcs_write(ctx, &sleep, 1);
++	msleep(120);
++	return ret ?: err;
+ }
+ 
+-/*
+- * Panel power, from the vendor board description (decon_board_ea8076):
+- * 1.8 V, then 3.0 V 1 ms later; reset is a low pulse once both rails are up.
+- * Power down reverses it and keeps the reset asserted while the rails fall.
+- */
+-static int ea8076_power_on(struct ea8076 *ctx)
++/* Vendor reads LDI_REG_ID (0x04), not three unrelated DCS registers. */
++static int ea8076_read_cold_id(struct ea8076 *ctx, u8 id[3])
+ {
+-	unsigned int i;
++	ssize_t ret;
+ 
+-	for (i = 0; i < ARRAY_SIZE(ctx->enable_gpio); i++) {
+-		if (!ctx->enable_gpio[i])
+-			continue;
++	ret = mipi_dsi_dcs_read(ctx->dsi, 0x04, id, 3);
++	if (ret != 3)
++		return ret < 0 ? ret : -EIO;
++	dev_info(&ctx->dsi->dev, "DCS 04 panel ID %*ph\n", 3, id);
++	return 0;
++}
+ 
+-		gpiod_set_value_cansleep(ctx->enable_gpio[i], 1);
+-		usleep_range(1000, 2000);
+-	}
++static enum a51_panel_variant ea8076_classify_id(const u8 id[3])
++{
++	if (id[0] != 0x80 || id[1] != 0x00)
++		return A51_PANEL_UNKNOWN;
++	/* Vendor EA8076 id_match=<0xc0 0x80>; restrict to observed ID. */
++	if (id[2] == 0x83)
++		return A51_PANEL_EA8076;
++	/* Preserve the original S6E3FA9 reference-family gate. */
++	if ((id[2] & 0xf0) == 0x40)
++		return A51_PANEL_S6E3FA9;
++	return A51_PANEL_UNKNOWN;
++}
+ 
+-	usleep_range(10000, 11000);
++static const char *ea8076_variant_name(struct ea8076 *ctx)
++{
++	return ctx->variant == A51_PANEL_EA8076 ? "EA8076" : "S6E3FA9";
++}
+ 
+-	if (ctx->reset_gpio) {
+-		/* Already deasserted for 1 ms, then the reset pulse */
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+-		usleep_range(1000, 2000);
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-		usleep_range(1000, 2000);
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+-		usleep_range(10000, 11000);
+-	}
++static int ea8076_cold_preflight(struct ea8076 *ctx)
++{
++	int ret;
+ 
++	ret = ea8076_read_cold_id(ctx, ctx->id);
++	if (ret)
++		return ret;
++	ctx->variant = ea8076_classify_id(ctx->id);
++	if (ctx->variant == A51_PANEL_UNKNOWN)
++		return -ENODEV;
++	dev_info(&ctx->dsi->dev, "cold init selected %s\n", ea8076_variant_name(ctx));
++	if (ctx->variant == A51_PANEL_EA8076)
++		return ea8076_read_elvss(ctx);
+ 	return 0;
+ }
+ 
+-static void ea8076_power_off(struct ea8076 *ctx)
++static void ea8076_log_id(struct ea8076 *ctx, const char *when)
+ {
+-	int i;
+-
+-	if (ctx->reset_gpio) {
+-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-		usleep_range(10000, 11000);
+-	}
 +	static const u8 reg[] = { 0xda, 0xdb, 0xdc, 0x0a };
 +	unsigned int i;
-+
+ 
+-	for (i = ARRAY_SIZE(ctx->enable_gpio) - 1; i >= 0; i--) {
+-		if (!ctx->enable_gpio[i])
+-			continue;
 +	for (i = 0; i < ARRAY_SIZE(reg); i++) {
 +		u8 val = 0;
 +		ssize_t ret = mipi_dsi_dcs_read(ctx->dsi, reg[i], &val, 1);
-+
+ 
+-		gpiod_set_value_cansleep(ctx->enable_gpio[i], 0);
+-		usleep_range(5000, 6000);
 +		dev_info(&ctx->dsi->dev, "%s: read 0x%02x = 0x%02x (%zd)\n",
 +			 when, reg[i], val, ret);
-+	}
-+}
+ 	}
+ }
+ 
+@@ -230,97 +425,173 @@ static int ea8076_prepare(struct drm_panel *panel)
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+ 	static const u8 sleep_out = MIPI_DCS_EXIT_SLEEP_MODE;
+ 	static const u8 te_on[] = { MIPI_DCS_SET_TEAR_ON, 0x00, 0x00 };
+-	static const u8 unlock[] = { EA8076_DCS_TEST_KEY_ON_F0, 0x5a, 0x5a };
+-	static const u8 lock[] = { EA8076_DCS_TEST_KEY_OFF_F0, 0xa5, 0xa5 };
+-	unsigned int i;
+-	int ret;
+-
++	static const u8 unlock[] = { 0xf0, 0x5a, 0x5a };
++	static const u8 lock[] = { 0xf0, 0xa5, 0xa5 };
++	static const u8 lock_fc[] = { 0xfc, 0xa5, 0xa5 };
++	const struct a51_panel_cmd *sequence;
++	unsigned int i, count;
++	u8 id[3] = { 0 };
++	int ret = 0;
 +
- static int ea8076_prepare(struct drm_panel *panel)
++	mutex_lock(&ctx->lock);
+ 	if (ctx->prepared)
+-		return 0;
+-
+-	ea8076_power_on(ctx);
++		goto out;
++
++	if (!ctx->mode_decided) {
++		ctx->mode_decided = true;
++		if (!ctx->inherited) {
++			if (!ctx->enable_gpio[0] || !ctx->enable_gpio[1] ||
++			    !ctx->reset_gpio)
++				ret = -EINVAL;
++			else
++				ret = ea8076_cold_preflight(ctx);
++			if (ret) {
++				dev_warn(&ctx->dsi->dev,
++					 "cold init refused (%d); retaining inherited state\n", ret);
++				ctx->inherited = true;
++				ret = 0;
++			}
++		}
++	}
++	if (ctx->inherited) {
++		ea8076_log_id(ctx, "before bring-up");
++		dev_info(&ctx->dsi->dev, "keeping the boot loader's panel state\n");
++		goto out;
++	}
+ 
++	/* Explicitly remove the inherited panel state on the first prepare. */
++	if (!ctx->cold_off) {
++		ret = ea8076_cold_sleep(ctx, true);
++		if (ret)
++			dev_warn(&ctx->dsi->dev, "panel sleep before rail-off: %d\n", ret);
++		ret = ea8076_power_off(ctx);
++		if (ret)
++			goto out;
++	}
++	dev_info(&ctx->dsi->dev, "cold init: reset asserted, both panel enables low\n");
++	ret = ea8076_power_on(ctx);
++	if (ret)
++		goto power_off;
+ 	ret = ea8076_dcs_write(ctx, &sleep_out, 1);
+ 	if (ret)
+-		return ret;
+-
+-	/* The panel needs 10 ms after leaving sleep before it takes commands */
++		goto sleep;
+ 	usleep_range(10000, 11000);
+ 
+-	for (i = 0; i < ARRAY_SIZE(ea8076_init_sequence); i++) {
+-		ret = ea8076_dcs_write(ctx, ea8076_init_sequence[i].data,
+-				       ea8076_init_sequence[i].len);
++	ret = ea8076_read_cold_id(ctx, id);
++	if (ret)
++		goto sleep;
++	if (memcmp(id, ctx->id, sizeof(id))) {
++		ret = -ENODEV;
++		goto sleep;
++	}
++	if (ctx->variant == A51_PANEL_EA8076) {
++		sequence = ea8076_init_sequence;
++		count = ARRAY_SIZE(ea8076_init_sequence);
++	} else {
++		sequence = s6e3fa9_init_sequence;
++		count = ARRAY_SIZE(s6e3fa9_init_sequence);
++	}
++	for (i = 0; i < count; i++) {
++		ret = ea8076_dcs_write(ctx, sequence[i].data, sequence[i].len);
+ 		if (ret)
+-			return ret;
++			goto relock;
+ 	}
+-
+-	ctx->prepared = true;
+-
+-	/* Brightness and tearing effect, in the panel's command mode */
+ 	ret = ea8076_write_brightness(ctx, ctx->brightness);
+ 	if (ret)
+-		return ret;
+-
++		goto relock;
+ 	ret = ea8076_dcs_write(ctx, unlock, sizeof(unlock));
++	if (!ret)
++		ret = ea8076_dcs_write(ctx, te_on, sizeof(te_on));
+ 	if (ret)
+-		return ret;
+-
+-	ret = ea8076_dcs_write(ctx, te_on, sizeof(te_on));
+-	if (ret)
+-		return ret;
+-
++		goto relock;
+ 	ret = ea8076_dcs_write(ctx, lock, sizeof(lock));
+ 	if (ret)
+-		return ret;
++		goto relock;
+ 
+-	/* The vendor driver waits 110 ms before display on */
+ 	msleep(110);
+-
+-	dev_info(&ctx->dsi->dev, "panel prepared, brightness %u\n",
+-		 ctx->brightness);
+-
+-	return 0;
++	ctx->prepared = true;
++	dev_info(&ctx->dsi->dev, "cold panel prepared (%s), brightness %u\n",
++		 ea8076_variant_name(ctx), ctx->brightness);
++	goto out;
++
++relock:
++	ea8076_dcs_write(ctx, lock, sizeof(lock));
++	if (ctx->variant == A51_PANEL_EA8076)
++		ea8076_dcs_write(ctx, lock_fc, sizeof(lock_fc));
++sleep:
++	ea8076_cold_sleep(ctx, true);
++power_off:
++	ea8076_power_off(ctx);
++	dev_err(&ctx->dsi->dev, "cold panel prepare failed: %d\n", ret);
++out:
++	mutex_unlock(&ctx->lock);
++	return ret;
+ }
+ 
+ static int ea8076_enable(struct drm_panel *panel)
  {
  	struct ea8076 *ctx = panel_to_ea8076(panel);
-@@ -238,6 +257,13 @@ static int ea8076_prepare(struct drm_panel *panel)
- 	if (ctx->prepared)
- 		return 0;
- 
-+	ea8076_log_id(ctx, "before bring-up");
-+
-+	if (inherit) {
-+		dev_info(&ctx->dsi->dev, "keeping the boot loader's panel state\n");
-+		return 0;
-+	}
-+
- 	ea8076_power_on(ctx);
- 
- 	ret = ea8076_dcs_write(ctx, &sleep_out, 1);
-@@ -287,7 +313,14 @@ static int ea8076_enable(struct drm_panel *panel)
- 	struct ea8076 *ctx = panel_to_ea8076(panel);
  	static const u8 display_on = MIPI_DCS_SET_DISPLAY_ON;
++	int ret;
  
 -	if (!ctx->prepared)
-+	/*
-+	 * On the inherited link the panel keeps the boot loader's rails and
-+	 * init sequence, but it still has to go dark when the screen is blanked:
-+	 * in command mode it shows its last frame from its own memory once the
-+	 * display controller stops.  DCS display on/off leaves the rails and the
-+	 * init state untouched.
-+	 */
-+	if (!ctx->prepared && !inherit)
- 		return 0;
+-		return 0;
+-
+-	return ea8076_dcs_write(ctx, &display_on, 1);
++	mutex_lock(&ctx->lock);
++	if (!ctx->inherited && !ctx->prepared) {
++		ret = -EIO;
++		goto out;
++	}
++	ret = ea8076_dcs_write(ctx, &display_on, 1);
++	if (!ctx->inherited) {
++		if (ret) {
++			ea8076_cold_sleep(ctx, true);
++			ea8076_power_off(ctx);
++			ctx->prepared = false;
++			ctx->enabled = false;
++		} else {
++			ctx->enabled = true;
++			ea8076_log_id(ctx, "after cold display-on");
++		}
++	}
++out:
++	mutex_unlock(&ctx->lock);
++	return ret;
+ }
  
- 	return ea8076_dcs_write(ctx, &display_on, 1);
-@@ -298,7 +331,7 @@ static int ea8076_disable(struct drm_panel *panel)
+ static int ea8076_disable(struct drm_panel *panel)
+ {
  	struct ea8076 *ctx = panel_to_ea8076(panel);
  	static const u8 display_off = MIPI_DCS_SET_DISPLAY_OFF;
- 
+-
 -	if (!ctx->prepared)
-+	if (!ctx->prepared && !inherit)
- 		return 0;
+-		return 0;
+-
+-	return ea8076_dcs_write(ctx, &display_off, 1);
++	int ret = 0;
++
++	mutex_lock(&ctx->lock);
++	if (!ctx->prepared && !ctx->inherited)
++		goto out;
++	ret = ea8076_dcs_write(ctx, &display_off, 1);
++	if (!ctx->inherited) {
++		msleep(20);
++		if (!ret)
++			ctx->enabled = false;
++	}
++out:
++	mutex_unlock(&ctx->lock);
++	return ret;
+ }
  
- 	return ea8076_dcs_write(ctx, &display_off, 1);
-@@ -404,18 +437,18 @@ static int ea8076_probe(struct mipi_dsi_device *dsi)
+ static int ea8076_unprepare(struct drm_panel *panel)
+ {
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+-	static const u8 sleep_in = MIPI_DCS_ENTER_SLEEP_MODE;
+-	int ret;
++	int ret = 0, err;
+ 
++	mutex_lock(&ctx->lock);
+ 	if (!ctx->prepared)
+-		return 0;
+-
+-	ret = ea8076_dcs_write(ctx, &sleep_in, 1);
++		goto out;
++	ret = ea8076_cold_sleep(ctx, ctx->enabled);
++	err = ea8076_power_off(ctx);
++	if (!ret)
++		ret = err;
+ 	ctx->prepared = false;
+-
+-	/* 120 ms before the panel stops answering, per the vendor driver */
+-	msleep(120);
+-
+-	ea8076_power_off(ctx);
+-
++	ctx->enabled = false;
++out:
++	mutex_unlock(&ctx->lock);
+ 	return ret;
+ }
+ 
+@@ -373,16 +644,15 @@ static int ea8076_bl_update_status(struct backlight_device *bl)
+ {
+ 	struct ea8076 *ctx = bl_get_data(bl);
+ 	unsigned int index = bl->props.brightness;
++	int ret = 0;
+ 
+-	if (index > EA8076_BRIGHTNESS_MAX)
+-		index = EA8076_BRIGHTNESS_MAX;
+-
++	index = min(index, (unsigned int)EA8076_BRIGHTNESS_UI_MAX);
++	mutex_lock(&ctx->lock);
+ 	ctx->brightness = index;
+-
+-	if (!ctx->prepared)
+-		return 0;
+-
+-	return ea8076_write_brightness(ctx, index);
++	if (ctx->prepared)
++		ret = ea8076_write_brightness(ctx, index);
++	mutex_unlock(&ctx->lock);
++	return ret;
+ }
+ 
+ static const struct backlight_ops ea8076_bl_ops = {
+@@ -401,21 +671,23 @@ static int ea8076_probe(struct mipi_dsi_device *dsi)
+ 		return -ENOMEM;
+ 
+ 	ctx->dsi = dsi;
++	ctx->inherited = inherit;
++	mutex_init(&ctx->lock);
  	ctx->brightness = EA8076_BRIGHTNESS_DEFAULT;
  
  	ctx->enable_gpio[0] = devm_gpiod_get_index_optional(dev, "enable", 0,
 -							    GPIOD_OUT_HIGH);
-+							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
++							    GPIOD_ASIS);
  	if (IS_ERR(ctx->enable_gpio[0]))
  		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[0]),
  				     "failed to get the 1.8 V enable GPIO\n");
  
  	ctx->enable_gpio[1] = devm_gpiod_get_index_optional(dev, "enable", 1,
 -							    GPIOD_OUT_HIGH);
-+							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
++							    GPIOD_ASIS);
  	if (IS_ERR(ctx->enable_gpio[1]))
  		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[1]),
  				     "failed to get the 3.0 V enable GPIO\n");
  
 -	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
-+	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
++	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_ASIS);
  	if (IS_ERR(ctx->reset_gpio))
  		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
  				     "failed to get the reset GPIO\n");
+@@ -457,10 +729,19 @@ static int ea8076_probe(struct mipi_dsi_device *dsi)
+ 	return 0;
+ }
+ 
++static void ea8076_shutdown(struct mipi_dsi_device *dsi)
++{
++	struct ea8076 *ctx = mipi_dsi_get_drvdata(dsi);
++
++	/* unprepare is a no-op for the inherited path. */
++	ea8076_unprepare(&ctx->panel);
++}
++
+ static void ea8076_remove(struct mipi_dsi_device *dsi)
+ {
+ 	struct ea8076 *ctx = mipi_dsi_get_drvdata(dsi);
+ 
++	ea8076_shutdown(dsi);
+ 	mipi_dsi_detach(dsi);
+ 	drm_panel_remove(&ctx->panel);
+ }
+@@ -474,6 +755,7 @@ MODULE_DEVICE_TABLE(of, ea8076_of_match);
+ static struct mipi_dsi_driver ea8076_driver = {
+ 	.probe = ea8076_probe,
+ 	.remove = ea8076_remove,
++	.shutdown = ea8076_shutdown,
+ 	.driver = {
+ 		.name = "panel-samsung-ea8076",
+ 		.of_match_table = ea8076_of_match,
 diff --git a/drivers/iio/adc/exynos_adc.c b/drivers/iio/adc/exynos_adc.c
 index f24008978..5f2040151 100644
 --- a/drivers/iio/adc/exynos_adc.c
@@ -974,10 +2090,10 @@ index f24008978..5f2040151 100644
  	if (ret)
  		return ret;
 diff --git a/drivers/input/touchscreen/melfas_mss100.c b/drivers/input/touchscreen/melfas_mss100.c
-index 88ed1b24e..1c0baced7 100644
+index 88ed1b24e..ae9e12e25 100644
 --- a/drivers/input/touchscreen/melfas_mss100.c
 +++ b/drivers/input/touchscreen/melfas_mss100.c
-@@ -9,11 +9,8 @@
+@@ -9,18 +9,20 @@
   * DOWNSTREAM_READONLY/drivers/input/touchscreen/melfas/mss100/
   * (melfas_mss100.c, melfas_mss100_reg.h).
   *
@@ -987,20 +2103,23 @@ index 88ed1b24e..1c0baced7 100644
 - * chip answer at all" is answered separately from "is the event decoding
 - * right".
 + * Disable display synchronization and drain controller alerts in the driver.
-+ * The A51 uses a single polling worker for events and recovery.
++ * Prefer the active-low attention IRQ; retain polling and recovery fallback.
   */
  
  #include <linux/delay.h>
-@@ -21,6 +18,8 @@
++#include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
++#include <linux/interrupt.h>
  #include <linux/input.h>
  #include <linux/input/mt.h>
  #include <linux/module.h>
++#include <linux/mutex.h>
 +#include <linux/jiffies.h>
 +#include <linux/workqueue.h>
  #include <linux/regulator/consumer.h>
  
  /* MIP pages and INFO offsets (MIP_R0_*, MIP_R1_INFO_* in the vendor header) */
-@@ -32,6 +31,12 @@
+@@ -32,6 +34,12 @@
  #define MSS100_R0_EVENT			0x02
  #define MSS100_EVENT_PACKET_INFO	0x10
  #define MSS100_EVENT_PACKET_DATA	0x11
@@ -1013,17 +2132,44 @@ index 88ed1b24e..1c0baced7 100644
  
  #define MSS100_EVENT_FORMAT_16BYTE	0x01
  #define MSS100_EVENT_SIZE		16
-@@ -60,6 +65,9 @@ struct mss100 {
+@@ -42,10 +50,16 @@
+ 
+ /* packet[0]: bits 7:6 state, bits 5:2 finger id (1-based), bits 1:0 event id */
+ #define MSS100_STATE_RELEASE		3
++#define MSS100_EVENT_SCREEN		1
++#define MSS100_MISSED_LIMIT		2
+ 
+ #define MSS100_PRODUCT_NAME_LEN		16
+ #define MSS100_I2C_RETRY		3
+ 
++static bool force_poll;
++module_param(force_poll, bool, 0444);
++MODULE_PARM_DESC(force_poll, "Use polling instead of the attention IRQ");
++
+ /**
+  * struct mss100 - controller state
+  * @dev:	device pointer
+@@ -59,7 +73,19 @@ struct mss100 {
+ 	struct input_dev *input;
  	bool slots[MSS100_MAX_FINGERS];
  	struct delayed_work poll;
++	struct mutex lock;
++	int irq;
++	bool irq_enabled;
++	bool irq_fallback;
++	bool irq_event;
++	unsigned int irq_errors;
++	unsigned int irq_empty;
++	unsigned int missed;
  	bool suspended;
 +	bool recover;
 +	unsigned int errors;
++	unsigned int health_errors;
 +	unsigned long next_health;
  };
  
  /**
-@@ -81,7 +89,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+@@ -81,7 +107,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
  		ret = i2c_master_send(ts->client, cmd, sizeof(cmd));
  		if (ret == sizeof(cmd))
  			break;
@@ -1032,7 +2178,7 @@ index 88ed1b24e..1c0baced7 100644
  			 offset, ret);
  		usleep_range(1000, 2000);
  	}
-@@ -92,7 +100,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+@@ -92,7 +118,7 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
  		ret = i2c_master_recv(ts->client, buf, len);
  		if (ret == len)
  			return 0;
@@ -1041,7 +2187,7 @@ index 88ed1b24e..1c0baced7 100644
  			 ret);
  		usleep_range(1000, 2000);
  	}
-@@ -100,44 +108,94 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
+@@ -100,44 +126,96 @@ static int mss100_read(struct mss100 *ts, u8 page, u8 offset, u8 *buf, size_t le
  	return ret < 0 ? ret : -EIO;
  }
  
@@ -1055,12 +2201,13 @@ index 88ed1b24e..1c0baced7 100644
 - * bit 7 marks an alert rather than touch data.
 - */
 -static void mss100_poll(struct work_struct *work);
-+/* Only the polling worker accesses these registers after probe. */
++/* All controller transactions after probe are serialized by ts->lock. */
 +static int mss100_drain_alerts(struct mss100 *ts)
 +{
-+	u8 info, packet[16];
++	u8 info, packet[127];
 +	int ret, i;
-+
+ 
+-static irqreturn_t mss100_irq(int irq, void *dev_id)
 +	for (i = 0; i < 10; i++) {
 +		ret = mss100_read(ts, MSS100_R0_EVENT,
 +				  MSS100_EVENT_PACKET_INFO, &info, 1);
@@ -1070,20 +2217,21 @@ index 88ed1b24e..1c0baced7 100644
 +			return 0;
 +		ret = mss100_read(ts, MSS100_R0_EVENT,
 +				  MSS100_EVENT_PACKET_DATA, packet,
-+				  clamp_t(unsigned int, info & 0x7f, 1, 16));
++				  max_t(unsigned int, info & 0x7f, 1));
 +		if (ret)
 +			return ret;
 +		msleep(50);
 +	}
 +	return -EAGAIN;
 +}
- 
--static irqreturn_t mss100_irq(int irq, void *dev_id)
++
 +static void mss100_release_all(struct mss100 *ts)
  {
 -	struct mss100 *ts = dev_id;
 +	int i;
-+
+ 
+-	mss100_poll(&ts->poll.work);
+-	return IRQ_HANDLED;
 +	for (i = 0; i < MSS100_MAX_FINGERS; i++) {
 +		input_mt_slot(ts->input, i);
 +		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
@@ -1091,17 +2239,16 @@ index 88ed1b24e..1c0baced7 100644
 +	}
 +	input_mt_sync_frame(ts->input);
 +	input_sync(ts->input);
-+}
-+
+ }
+ 
+-static void mss100_poll(struct work_struct *work)
 +/* Reproduce the verified touch-init sequence, once per recovery attempt. */
 +static int mss100_restore(struct mss100 *ts)
 +{
 +	u8 cmd[] = { MSS100_R0_CTRL, MSS100_CTRL_DISPLAY_SYNC, 0 };
 +	u8 sync;
 +	int ret;
- 
--	mss100_poll(&ts->poll.work);
--	return IRQ_HANDLED;
++
 +	mss100_release_all(ts);
 +	ret = mss100_drain_alerts(ts);
 +	if (ret && ret != -EAGAIN)
@@ -1118,9 +2265,8 @@ index 88ed1b24e..1c0baced7 100644
 +	if (ret)
 +		return ret;
 +	return sync ? -EAGAIN : 0;
- }
- 
--static void mss100_poll(struct work_struct *work)
++}
++
 +static int mss100_poll(struct mss100 *ts)
  {
 -	struct mss100 *ts = container_of(work, struct mss100, poll.work);
@@ -1140,16 +2286,19 @@ index 88ed1b24e..1c0baced7 100644
 +
 +	if (info & MSS100_ALERT) {
 +		ret = mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_DATA,
-+				  packet, clamp_t(unsigned int, info & 0x7f, 1, 16));
++				  packet, max_t(unsigned int, info & 0x7f, 1));
 +		/* Check sync promptly after consuming a controller alert. */
 +		ts->next_health = jiffies;
-+		return ret;
++		return ret ? ret : 1;
 +	}
  
  	count = info & 0x7f;
- 	if (!count || count > MSS100_MAX_FINGERS)
+-	if (!count || count > MSS100_MAX_FINGERS)
 -		return;
++	if (!count)
 +		return 0;
++	if (count > MSS100_MAX_FINGERS)
++		return -EPROTO;
  
 -	if (mss100_read(ts, MSS100_R0_EVENT, MSS100_EVENT_PACKET_DATA, packet,
 -			count * MSS100_EVENT_SIZE))
@@ -1161,7 +2310,18 @@ index 88ed1b24e..1c0baced7 100644
  
  	for (i = 0; i < count; i++) {
  		const u8 *ev = &packet[i * MSS100_EVENT_SIZE];
-@@ -160,9 +218,9 @@ static void mss100_poll(struct work_struct *work)
+@@ -146,7 +224,9 @@ static void mss100_poll(struct work_struct *work)
+ 		unsigned int x = (ev[1] << 4) | ((ev[3] >> 4) & 0x0f);
+ 		unsigned int y = (ev[2] << 4) | (ev[3] & 0x0f);
+ 
+-		if (id >= MSS100_MAX_FINGERS)
++		/* Format 10 reports per-contact deltas, not a full slot snapshot. */
++		if ((ev[0] & 3) != MSS100_EVENT_SCREEN || !state ||
++		    id >= MSS100_MAX_FINGERS)
+ 			continue;
+ 
+ 		input_mt_slot(ts->input, id);
+@@ -160,9 +240,9 @@ static void mss100_poll(struct work_struct *work)
  
  		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
  		input_report_abs(ts->input, ABS_MT_POSITION_X,
@@ -1173,11 +2333,11 @@ index 88ed1b24e..1c0baced7 100644
  		input_report_abs(ts->input, ABS_MT_PRESSURE, ev[6] & 0x3f);
  		input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR, ev[4]);
  		input_report_abs(ts->input, ABS_MT_TOUCH_MINOR, ev[5]);
-@@ -171,42 +229,65 @@ static void mss100_poll(struct work_struct *work)
+@@ -171,42 +251,152 @@ static void mss100_poll(struct work_struct *work)
  
  	input_mt_sync_frame(ts->input);
  	input_sync(ts->input);
-+	return 0;
++	return 1;
  }
  
 -/*
@@ -1185,57 +2345,134 @@ index 88ed1b24e..1c0baced7 100644
 - * controller is polled instead of using its attention line.  Reading the
 - * packet info byte is cheap and 10 ms matches a 100 Hz touch scan.
 - */
-+static void mss100_handle_events(struct mss100 *ts)
++static bool mss100_irq_mode(struct mss100 *ts)
 +{
-+	if (mss100_poll(ts)) {
-+		if (++ts->errors >= MSS100_ERROR_LIMIT)
-+			ts->recover = true;
-+	} else {
-+		ts->errors = 0;
++	return ts->irq > 0 && !ts->irq_fallback;
++}
++
++/* Caller holds lock. Never wait for the IRQ thread while holding lock. */
++static void mss100_mask_irq(struct mss100 *ts)
++{
++	if (ts->irq_enabled) {
++		disable_irq_nosync(ts->irq);
++		ts->irq_enabled = false;
 +	}
 +}
 +
-+/* Poll events on A51 and check display sync even if no events arrive. */
++static void mss100_fallback(struct mss100 *ts, const char *reason)
++{
++	mss100_mask_irq(ts);
++	ts->irq_fallback = true;
++	dev_warn(ts->dev, "%s; falling back to polling\n", reason);
++}
++
++static irqreturn_t mss100_irq_thread(int irq, void *data)
++{
++	struct mss100 *ts = data;
++	int ret;
++
++	mutex_lock(&ts->lock);
++	if (ts->suspended || ts->recover || !ts->irq_enabled)
++		goto out;
++
++	ret = mss100_poll(ts);
++	if (ret < 0) {
++		mss100_mask_irq(ts);
++		ts->recover = true;
++		if (++ts->irq_errors >= MSS100_ERROR_LIMIT)
++			mss100_fallback(ts, "Repeated attention IRQ errors");
++		mod_delayed_work(system_wq, &ts->poll, 0);
++	} else if (!ret) {
++		if (++ts->irq_empty >= MSS100_ERROR_LIMIT) {
++			mss100_fallback(ts, "Attention IRQ without an event");
++			ts->recover = true;
++			mod_delayed_work(system_wq, &ts->poll, 0);
++		}
++	} else {
++		ts->irq_event = true;
++		ts->irq_errors = 0;
++		ts->irq_empty = 0;
++		ts->missed = 0;
++		if (time_after_eq(jiffies, ts->next_health))
++			mod_delayed_work(system_wq, &ts->poll, 0);
++	}
++out:
++	mutex_unlock(&ts->lock);
++	return IRQ_HANDLED;
++}
++
++/* Health/recovery work remains active even in IRQ mode. */
  static void mss100_poll_work(struct work_struct *work)
  {
  	struct mss100 *ts = container_of(to_delayed_work(work),
  					 struct mss100, poll);
-+	unsigned int delay = 10;
++	unsigned int delay;
 +	u8 sync;
 +	int ret;
  
 -	/* The I2C bus is suspended; resuming schedules this again. */
--	if (ts->suspended)
-+	if (READ_ONCE(ts->suspended))
- 		return;
- 
--	mss100_poll(&ts->poll.work);
--	schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
++	mutex_lock(&ts->lock);
+ 	if (ts->suspended)
+-		return;
++		goto out;
++
 +	if (!ts->recover && time_after_eq(jiffies, ts->next_health)) {
 +		ret = mss100_read(ts, MSS100_R0_CTRL, MSS100_CTRL_DISPLAY_SYNC,
 +				  &sync, 1);
 +		ts->next_health = jiffies + msecs_to_jiffies(MSS100_HEALTH_MS);
-+		if (!ret && sync)
++		if (!ret) {
++			ts->health_errors = 0;
++			if (sync)
++				ts->recover = true;
++		} else if (mss100_irq_mode(ts) &&
++			   ++ts->health_errors >= MSS100_ERROR_LIMIT) {
 +			ts->recover = true;
++		}
 +	}
-+
+ 
+-	mss100_poll(&ts->poll.work);
+-	schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
 +	if (ts->recover) {
++		mss100_mask_irq(ts);
 +		ret = mss100_restore(ts);
 +		if (ret) {
 +			dev_warn_ratelimited(ts->dev, "touch recovery failed: %d\n", ret);
 +			delay = MSS100_HEALTH_MS;
-+		} else {
-+			ts->recover = false;
-+			ts->errors = 0;
-+			ts->next_health = jiffies + msecs_to_jiffies(MSS100_HEALTH_MS);
-+			dev_info(ts->dev, "display sync off; touch reporting restored\n");
++			goto schedule;
 +		}
-+	} else {
-+		mss100_handle_events(ts);
++		ts->recover = false;
++		ts->errors = 0;
++		ts->health_errors = 0;
++		ts->irq_event = false;
++		ts->next_health = jiffies + msecs_to_jiffies(MSS100_HEALTH_MS);
++		if (mss100_irq_mode(ts) && !ts->irq_enabled) {
++			ts->irq_enabled = true;
++			enable_irq(ts->irq);
++		}
++		dev_info(ts->dev, "display sync off; touch reporting restored (%s)\n",
++			 mss100_irq_mode(ts) ? "IRQ" : "polled");
++	} else if (!mss100_irq_mode(ts) || !ts->irq_event) {
++		/* In IRQ mode this is a 1 s watchdog, not a 100 Hz poll. */
++		ret = mss100_poll(ts);
++		if (ret < 0) {
++			if (mss100_irq_mode(ts) || ++ts->errors >= MSS100_ERROR_LIMIT) {
++				mss100_mask_irq(ts);
++				ts->recover = true;
++			}
++		} else {
++			ts->errors = 0;
++			if (ret && mss100_irq_mode(ts) && ++ts->missed >= MSS100_MISSED_LIMIT) {
++				mss100_fallback(ts, "Events received by watchdog, not IRQ");
++				ts->recover = true;
++			}
++		}
 +	}
-+
-+	if (!READ_ONCE(ts->suspended))
-+		schedule_delayed_work(&ts->poll, msecs_to_jiffies(delay));
++	ts->irq_event = false;
++	delay = ts->recover ? 0 : mss100_irq_mode(ts) ? MSS100_HEALTH_MS : 10;
++schedule:
++	mod_delayed_work(system_wq, &ts->poll, msecs_to_jiffies(delay));
++out:
++	mutex_unlock(&ts->lock);
  }
  
 -/*
@@ -1244,50 +2481,72 @@ index 88ed1b24e..1c0baced7 100644
 - * after it has been suspended, which trips "Transfer while suspended" in the
 - * I2C core on every suspend and, on a real bus, can hang the resume.
 - */
- static int mss100_suspend(struct device *dev)
+-static int mss100_suspend(struct device *dev)
++static void mss100_stop(struct mss100 *ts)
  {
- 	struct mss100 *ts = dev_get_drvdata(dev);
- 
--	ts->suspended = true;
+-	struct mss100 *ts = dev_get_drvdata(dev);
+-
++	mutex_lock(&ts->lock);
+ 	ts->suspended = true;
 -
 -	if (ts->client->irq > 0)
 -		disable_irq(ts->client->irq);
 -
-+	WRITE_ONCE(ts->suspended, true);
++	mss100_mask_irq(ts);
++	mutex_unlock(&ts->lock);
++	if (ts->irq > 0)
++		synchronize_irq(ts->irq);
  	cancel_delayed_work_sync(&ts->poll);
++	mutex_lock(&ts->lock);
 +	mss100_release_all(ts);
++	mutex_unlock(&ts->lock);
++}
++
++static int mss100_suspend(struct device *dev)
++{
++	mss100_stop(dev_get_drvdata(dev));
  	return 0;
  }
  
-@@ -214,13 +295,9 @@ static int mss100_resume(struct device *dev)
+@@ -214,13 +404,11 @@ static int mss100_resume(struct device *dev)
  {
  	struct mss100 *ts = dev_get_drvdata(dev);
  
--	ts->suspended = false;
++	mutex_lock(&ts->lock);
++	ts->recover = true;
+ 	ts->suspended = false;
 -
 -	if (ts->client->irq > 0)
 -		enable_irq(ts->client->irq);
 -	else
 -		schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
 -
-+	ts->recover = true;
-+	WRITE_ONCE(ts->suspended, false);
-+	schedule_delayed_work(&ts->poll, 0);
++	mod_delayed_work(system_wq, &ts->poll, 0);
++	mutex_unlock(&ts->lock);
  	return 0;
  }
  
-@@ -241,8 +318,9 @@ static int mss100_probe(struct i2c_client *client)
+@@ -229,6 +417,7 @@ static DEFINE_SIMPLE_DEV_PM_OPS(mss100_pm_ops, mss100_suspend, mss100_resume);
+ static int mss100_probe(struct i2c_client *client)
+ {
+ 	struct mss100 *ts;
++	struct gpio_desc *attention;
+ 	u8 name[MSS100_PRODUCT_NAME_LEN + 1] = { 0 };
+ 	u8 boot[4] = { 0 }, core[4] = { 0 };
+ 	int ret;
+@@ -241,8 +430,10 @@ static int mss100_probe(struct i2c_client *client)
  	ts->client = client;
  	i2c_set_clientdata(client, ts);
  
 -	/* Initialised even in interrupt mode: suspend cancels it either way. */
-+	/* Suspend and removal synchronously cancel the polling worker. */
++	mutex_init(&ts->lock);
++	/* Suspend and removal synchronously stop IRQ and work. */
  	INIT_DELAYED_WORK(&ts->poll, mss100_poll_work);
 +	ts->recover = true;
  
  	ts->vdd = devm_regulator_get(&client->dev, "vdd");
  	if (IS_ERR(ts->vdd))
-@@ -280,8 +358,10 @@ static int mss100_probe(struct i2c_client *client)
+@@ -280,8 +471,10 @@ static int mss100_probe(struct i2c_client *client)
  			 (int)sizeof(core), core);
  
  	ts->input = devm_input_allocate_device(&client->dev);
@@ -1299,7 +2558,7 @@ index 88ed1b24e..1c0baced7 100644
  
  	ts->input->name = "mss100";
  	ts->input->id.bustype = BUS_I2C;
-@@ -292,32 +372,21 @@ static int mss100_probe(struct i2c_client *client)
+@@ -292,32 +485,42 @@ static int mss100_probe(struct i2c_client *client)
  	input_set_abs_params(ts->input, ABS_MT_PRESSURE, 0, 0x3f, 0, 0);
  	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 0xff, 0, 0);
  	input_set_abs_params(ts->input, ABS_MT_TOUCH_MINOR, 0, 0xff, 0, 0);
@@ -1308,7 +2567,7 @@ index 88ed1b24e..1c0baced7 100644
 +	input_abs_set_res(ts->input, ABS_MT_POSITION_X, MSS100_RESOLUTION);
 +	input_abs_set_res(ts->input, ABS_MT_POSITION_Y, MSS100_RESOLUTION);
 +	ret = input_mt_init_slots(ts->input, MSS100_MAX_FINGERS,
-+				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
++				  INPUT_MT_DIRECT);
 +	if (ret)
 +		goto err_disable;
 +	input_abs_set_res(ts->input, ABS_X, MSS100_RESOLUTION);
@@ -1325,24 +2584,42 @@ index 88ed1b24e..1c0baced7 100644
 -	if (client->irq > 0) {
 -		ret = devm_request_threaded_irq(&client->dev, client->irq, NULL,
 -						mss100_irq, IRQF_ONESHOT,
--						"mss100", ts);
++	if (!force_poll) {
++		attention = devm_gpiod_get_optional(ts->dev, "irq", GPIOD_IN);
++		if (IS_ERR(attention)) {
++			dev_warn(ts->dev, "Attention GPIO unavailable: %ld\n", PTR_ERR(attention));
++		} else if (attention) {
++			ret = gpiod_to_irq(attention);
++			if (ret > 0) {
++				int irq = ret;
++
++				ret = devm_request_threaded_irq(ts->dev, irq, NULL,
++						mss100_irq_thread, IRQF_TRIGGER_LOW |
++						IRQF_ONESHOT | IRQF_NO_AUTOEN,
+ 						"mss100", ts);
 -		if (ret) {
 -			dev_err(&client->dev, "Failed to request IRQ: %d\n", ret);
 -			goto err_disable;
--		}
++				if (!ret)
++					ts->irq = irq;
++			}
++			if (ret < 0)
++				dev_warn(ts->dev, "Attention IRQ unavailable: %d\n", ret);
+ 		}
 -		dev_info(&client->dev, "Touch reporting enabled (IRQ %d)\n",
 -			 client->irq);
 -	} else {
 -		schedule_delayed_work(&ts->poll, msecs_to_jiffies(10));
 -		dev_info(&client->dev, "Touch reporting enabled (polled)\n");
--	}
+ 	}
 -
-+	dev_info(&client->dev, "Touch reporting enabled (polled)\n");
++	dev_info(&client->dev, "Touch reporting starting (%s)\n",
++		 mss100_irq_mode(ts) ? "IRQ" : "polled");
 +	schedule_delayed_work(&ts->poll, 0);
  	return 0;
  
  err_disable:
-@@ -325,6 +394,15 @@ static int mss100_probe(struct i2c_client *client)
+@@ -325,6 +528,19 @@ static int mss100_probe(struct i2c_client *client)
  	return ret;
  }
  
@@ -1350,19 +2627,24 @@ index 88ed1b24e..1c0baced7 100644
 +{
 +	struct mss100 *ts = i2c_get_clientdata(client);
 +
-+	WRITE_ONCE(ts->suspended, true);
-+	cancel_delayed_work_sync(&ts->poll);
++	mss100_stop(ts);
 +	regulator_disable(ts->vdd);
++}
++
++static void mss100_shutdown(struct i2c_client *client)
++{
++	mss100_stop(i2c_get_clientdata(client));
 +}
 +
  static const struct of_device_id mss100_of_match[] = {
  	{ .compatible = "melfas,mss100" },
  	{ }
-@@ -344,6 +422,7 @@ static struct i2c_driver mss100_driver = {
+@@ -344,6 +560,8 @@ static struct i2c_driver mss100_driver = {
  		.pm = pm_ptr(&mss100_pm_ops),
  	},
  	.probe = mss100_probe,
 +	.remove = mss100_remove,
++	.shutdown = mss100_shutdown,
  	.id_table = mss100_i2c_id,
  };
  module_i2c_driver(mss100_driver);
@@ -1762,6 +3044,57 @@ index 000000000..dddc0ff56
 +
 +MODULE_DESCRIPTION("Samsung Galaxy A51 NXP NCI I2C transport");
 +MODULE_LICENSE("GPL");
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+index 62b666be9..42d274b12 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
+@@ -973,7 +973,9 @@ static const struct samsung_pin_bank_data exynos9610_pin_banks0[] __initconst =
+ 		.type = &exynos850_bank_type_alive,
+ 		.pctl_offset = 0x020,
+ 		.nr_pins = 8,
+-		.eint_type = EINT_TYPE_NONE,
++		.eint_type = EINT_TYPE_WKUP,
++		.eint_offset = 0x00,
++		.eint_fltcon_offset = 0x00,
+ 		.name = "gpa0",
+ 	},
+ 	{
+diff --git a/drivers/pinctrl/samsung/pinctrl-exynos.c b/drivers/pinctrl/samsung/pinctrl-exynos.c
+index ec3dc1f0c..c9c7d98b5 100644
+--- a/drivers/pinctrl/samsung/pinctrl-exynos.c
++++ b/drivers/pinctrl/samsung/pinctrl-exynos.c
+@@ -821,6 +821,31 @@ __init int exynos_eint_wkup_init(struct samsung_pinctrl_drv_data *d)
+ 		if (bank->eint_type != EINT_TYPE_WKUP)
+ 			continue;
+ 
++		/*
++		 * GPA0 was previously disabled on Exynos9610. Mask and clear
++		 * inherited EINTs before installing their chained handlers.
++		 * Do not disturb the already working GPA1/GPA2 banks.
++		 */
++		if (irq_chip == &exynos9610_wkup_irq_chip &&
++		    !strcmp(bank->name, "gpa0")) {
++			unsigned long mask_reg = irq_chip->eint_mask + bank->eint_offset;
++			unsigned long pend_reg = irq_chip->eint_pend + bank->eint_offset;
++			u32 mask = GENMASK(bank->nr_pins - 1, 0);
++
++			if (!fwnode_property_present(bank->fwnode, "interrupts") ||
++			    clk_enable(d->pclk)) {
++				dev_warn(dev, "GPA0 EINT unavailable; leaving bank disabled\n");
++				bank->eint_type = EINT_TYPE_NONE;
++				continue;
++			}
++			writel(readl(bank->eint_base + mask_reg) | mask,
++			       bank->eint_base + mask_reg);
++			readl(bank->eint_base + mask_reg);
++			writel(mask, bank->eint_base + pend_reg);
++			readl(bank->eint_base + pend_reg);
++			clk_disable(d->pclk);
++		}
++
+ 		bank->irq_chip = devm_kmemdup(dev, irq_chip, sizeof(*irq_chip),
+ 					      GFP_KERNEL);
+ 		if (!bank->irq_chip)
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
 index c703cc43c..ad831e047 100644
 --- a/drivers/power/supply/Kconfig
