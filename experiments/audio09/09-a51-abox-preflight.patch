@@ -1,0 +1,1153 @@
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -669,4 +669,14 @@
+ 	  Experimental identification-only driver for the Galaxy A51.
+ 	  Power the two codec supplies only with the arm module parameter,
+ 	  then read the device ID without resetting or configuring audio.
++
++config A51_ABOX09
++	tristate "Galaxy A51 ABOX infrastructure preflight"
++	depends on m && OF && MFD_SYSCON && EXYNOS_IOMMU && OF_RESERVED_MEM
++	depends on PM_SLEEP && FW_LOADER
++	select CRYPTO_LIB_SHA256
++	help
++	  Opt-in ABOX clock, SRAM and IOMMU staging experiment.
++	  The diagnostic does not execute DSP firmware or
++	  expose an ALSA card. Do not enable on another board.
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -76,3 +76,4 @@
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_A51_RT5665_ID)	+= a51-rt5665-id.o
++obj-$(CONFIG_A51_ABOX09)		+= a51-abox09.o
+diff --git a/drivers/misc/a51-abox09.c b/drivers/misc/a51-abox09.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/a51-abox09.c
+@@ -0,0 +1,1068 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* A51 Phase 09 r4: guarded ABOX CPU-off SRAM and IOMMU experiment. */
++#include <crypto/sha2.h>
++#include <linux/bitfield.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/ioport.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/regmap.h>
++#include <linux/delay.h>
++#include <linux/math64.h>
++#include <linux/clk-provider.h>
++#include <linux/platform_device.h>
++#include <linux/of_platform.h>
++#include <linux/pm_runtime.h>
++#include <linux/iommu.h>
++#include <linux/firmware.h>
++#include <linux/of_reserved_mem.h>
++#include <linux/vmalloc.h>
++#include <linux/slab.h>
++#include <linux/sizes.h>
++#include <linux/suspend.h>
++
++#define CMU_BASE 0x14980000
++#define CMU_SIZE 0x8000
++#define SFR_BASE 0x14a50000
++#define SFR_SIZE 0x10000
++#define SRAM_BASE 0x14b00000
++#define SRAM_SIZE 0x35000
++#define SMMU_BASE 0x14920000
++#define SMMU_SIZE 0x9000
++#define PD_CFG 0x4000
++#define PD_STATUS 0x4004
++#define CPU_CFG 0x2520
++#define CPU_STATUS 0x2524
++#define CPU_OPTION 0x2528
++#define CPU_PWR BIT(0)
++#define CPU_WFI BIT(28)
++#define CPU_EXEC BIT(15)
++#define AUD_USER 0x0100
++#define AUD_PLL 0x0160
++#define AUD_BUS 0x1000
++#define GATE_MANUAL BIT(20)
++#define GATE_VALUE BIT(21)
++#define GATE_AUTO BIT(28)
++#define QCH_ENABLE BIT(0)
++#define QCH_REQUEST BIT(1)
++
++static bool arm;
++module_param(arm, bool, 0400);
++MODULE_PARM_DESC(arm, "Explicitly allow access to A51 ABOX diagnostic registers");
++enum preflight_state {
++	NOT_RUN, WAITING, RUNNING, INPUT_FAILED, CLOCK_FAILED, PREFLIGHT_FAILED, PASS,
++};
++
++static const char * const state_names[] = {
++	[NOT_RUN] = "not-run",
++	[WAITING] = "waiting-for-iommu",
++	[RUNNING] = "iommu-preflight-running",
++	[INPUT_FAILED] = "inputs-failed-no-hardware-access",
++	[CLOCK_FAILED] = "clock-preflight-failed-reboot",
++	[PREFLIGHT_FAILED] = "preflight-failed-reboot",
++	[PASS] = "iommu-sram-staging-pass-boot-blocked",
++};
++static enum preflight_state result;
++static bool hw_attempted;
++
++static int result_get(char *buf, const struct kernel_param *kp)
++{
++	return sysfs_emit(buf, "%s\n", state_names[READ_ONCE(result)]);
++}
++static const struct kernel_param_ops result_ops = {
++	.get = result_get,
++};
++module_param_cb(result, &result_ops, NULL, 0400);
++MODULE_PARM_DESC(result, "One-shot result; inspect kernel log for details");
++
++/* An armed experiment may leave a clock path held after the one-shot test.
++ * Prevent whole-system suspend from invalidating that state before reboot.
++ */
++static int a51_abox_pm_event(struct notifier_block *nb, unsigned long event,
++			    void *unused)
++{
++	switch (event) {
++	case PM_SUSPEND_PREPARE:
++	case PM_HIBERNATION_PREPARE:
++	case PM_RESTORE_PREPARE:
++		return NOTIFY_BAD;
++	default:
++		return NOTIFY_DONE;
++	}
++}
++
++static struct notifier_block a51_abox_pm_notifier = {
++	.notifier_call = a51_abox_pm_event,
++};
++
++struct block {
++	const char *name;
++	resource_size_t base, size;
++	void __iomem *io;
++};
++static struct block blocks[] = {
++	{ "a51-abox09-cmu", CMU_BASE, CMU_SIZE, NULL },
++	{ "a51-abox09-sfr", SFR_BASE, SFR_SIZE, NULL },
++	{ "a51-abox09-sram", SRAM_BASE, SRAM_SIZE, NULL },
++	{ "a51-abox09-smmu", SMMU_BASE, SMMU_SIZE, NULL },
++};
++enum { CMU, SFR, SRAM, SMMU };
++static struct regmap *pmu;
++struct change {
++	u32 off, mask, old, busy;
++};
++static struct change journal[32];
++static unsigned int nchanges;
++static bool guard_armed, guard_lost, inherited_request;
++static u32 initial_cfg, initial_status, initial_option;
++static u32 initial_pll, initial_pll_k, initial_audif;
++static struct clk_hw *held_bus;
++static bool provider_ready;
++static unsigned int bus_changes;
++
++
++struct regdesc { u32 off; const char *name; };
++static const struct regdesc cmu_regs[] = {
++	{0x0000, "pll-lock"}, {0x0100, "aud-user"}, {0x0108, "aud-user-auto"},
++	{0x0120, "cpu-user"}, {0x0128, "cpu-user-auto"},
++	{0x0140, "display-user"}, {0x0148, "display-user-auto"},
++	{0x0160, "aud-pll-con0"}, {0x016c, "aud-pll-k"},
++	{0x0800, "cmu-option"}, {0x1000, "bus-mux"}, {0x1004, "cpu-mux"},
++	{0x1008, "cpu-hch"}, {0x1010, "uaif0-mux"}, {0x1018, "uaif2-mux"},
++	{0x1800, "audif-div"}, {0x1808, "bus-div"}, {0x180c, "cpu-div"},
++	{0x1810, "cpu-aclk-div"}, {0x1814, "cpu-dbg-div"},
++	{0x1824, "uaif0-div"}, {0x182c, "uaif2-div"}, {0x1830, "display-busp-div"},
++	{0x2000, "uaif0-gate"}, {0x2008, "uaif2-gate"}, {0x2020, "abox-aclk"},
++	{0x202c, "abox-asb"}, {0x2030, "abox-ca7"}, {0x203c, "axi-upsizer"},
++	{0x2040, "aud-bus-gate"}, {0x2058, "codec-mclk"}, {0x2078, "abox-axi"},
++	{0x2094, "cpu-aclk-rstsync"}, {0x2098, "cpu-clkin-rstsync"},
++	{0x209c, "cpu-dbg-rstsync"}, {0x20a4, "aud-rstsync"}, {0x20b0, "smmu-gate"},
++	{0x3000, "cpu-qch"}, {0x3014, "abox-aclk-qch"}, {0x3018, "uaif0-qch"},
++	{0x3020, "uaif2-qch"}, {0x304c, "abox-axi-qch"}, {0x3060, "smmu-qch"},
++	{0x7014, "abox-qch-debug"}, {0x7060, "smmu-qch-debug"},
++};
++static const struct regdesc sfr_regs[] = {
++	{0x0000, "ip-index"}, {0x0004, "version"},
++	{0x0010, "sys-power-ctrl"}, {0x0014, "sys-power-status"},
++	{0x0020, "system-config0"}, {0x0024, "remap-mask"}, {0x0028, "remap-addr"},
++	{0x0030, "dynamic-clock-off"}, {0x0038, "qchannel-disable"},
++	{0x0600, "timer0-ctrl0"},
++};
++
++static int map_block(struct block *b)
++{
++	if (!request_mem_region(b->base, b->size, b->name)) {
++		pr_err("abox09: %s resource already owned\n", b->name);
++		return -EBUSY;
++	}
++	b->io = ioremap(b->base, b->size);
++	if (!b->io) {
++		release_mem_region(b->base, b->size);
++		return -ENOMEM;
++	}
++	return 0;
++}
++static void unmap_blocks(void)
++{
++	int i;
++
++	for (i = ARRAY_SIZE(blocks) - 1; i >= 0; i--) {
++		if (!blocks[i].io)
++			continue;
++		iounmap(blocks[i].io);
++		release_mem_region(blocks[i].base, blocks[i].size);
++		blocks[i].io = NULL;
++	}
++}
++/* Vendor abox.c CONFIG_SOC_EXYNOS9610 distinguishes request, status and
++ * execution enable. An inherited asserted request is NOT permission to
++ * supply CPU clocks. Permit bus-only exercise for the observed stable
++ * WFI/off/disabled state, and abort if any CPU field changes.
++ */
++static int sample_power_guard(bool require_off)
++{
++	u32 pd, cfg, status, option;
++	int ret;
++
++	ret = regmap_read(pmu, PD_STATUS, &pd);
++	if (ret)
++		return ret;
++	ret = regmap_read(pmu, CPU_CFG, &cfg);
++	if (ret)
++		return ret;
++	ret = regmap_read(pmu, CPU_STATUS, &status);
++	if (ret)
++		return ret;
++	ret = regmap_read(pmu, CPU_OPTION, &option);
++	if (ret)
++		return ret;
++	if (!guard_armed || (pd & 0xf) != 0xf || cfg != initial_cfg ||
++	    status != initial_status || option != initial_option)
++		pr_info("abox09: guard dispaud=%08x cpu_cfg=%08x cpu_status=%08x cpu_option=%08x\n",
++			pd, cfg, status, option);
++	if ((pd & 0xf) != 0xf) {
++		pr_err("abox09: DISPAUD not fully on; no access\n");
++		return -EHOSTDOWN;
++	}
++	if (!require_off)
++		return 0;
++	if ((status & CPU_PWR) || (option & CPU_EXEC)) {
++		pr_err("abox09: CPU powered or execution enabled; stop\n");
++		return -EBUSY;
++	}
++	/* For a pending power-on request accept only the hardware-observed
++	 * tuple from the first Audio09 run, not an arbitrary powered-off state.
++	 */
++	if ((cfg & CPU_PWR) &&
++	    (cfg != 0x00000001 || status != (CPU_WFI | BIT(16)) || option != 0)) {
++		pr_err("abox09: unfamiliar inherited CPU request; stop\n");
++		return -EBUSY;
++	}
++	if (!guard_armed) {
++		initial_cfg = cfg;
++		initial_status = status;
++		initial_option = option;
++		inherited_request = !!(cfg & CPU_PWR);
++		guard_armed = true;
++	} else if (cfg != initial_cfg || status != initial_status ||
++		   option != initial_option) {
++		pr_crit("abox09: CPU state changed; stop, no further clock writes\n");
++		return -EBUSY;
++	}
++	return 0;
++}
++
++/* A sampled unsafe transition is sticky for this invocation, even if the
++ * hardware later appears quiescent. Never roll clocks back into that state.
++ */
++static int power_guard(bool require_off)
++{
++	int ret;
++
++	if (guard_lost)
++		return -EBUSY;
++	ret = sample_power_guard(require_off);
++	if (ret && guard_armed) {
++		guard_lost = true;
++		pr_crit("abox09: guard lost; reboot before further access\n");
++	}
++	return ret;
++}
++
++static int stable_guard(void)
++{
++	int i, ret;
++
++	for (i = 0; i < 10; i++) {
++		ret = power_guard(true);
++		if (ret)
++			return ret;
++		usleep_range(1000, 2000);
++	}
++	pr_info("abox09: stable CPU guard: %s\n", inherited_request ?
++		"inherited request, bus-only" : "request off, CPU off");
++	return 0;
++}
++
++static void dump_regs(void __iomem *io, const struct regdesc *r,
++		      size_t n, const char *stage)
++{
++	size_t i;
++
++	for (i = 0; i < n; i++)
++		pr_info("abox09: %s %-23s +%04x = %08x\n", stage,
++			r[i].name, r[i].off, readl(io + r[i].off));
++}
++static __maybe_unused void snapshot_top(void)
++{
++	static const struct regdesc top_regs[] = {
++		{0x1030, "top-aud-mux"}, {0x1838, "top-aud-div"},
++		{0x2038, "top-aud-gate"}, {0x1034, "top-cpu-mux"},
++		{0x183c, "top-cpu-div"}, {0x203c, "top-cpu-gate"},
++	};
++	struct device_node *np;
++	void __iomem *top;
++
++	/* Existing CCF owns TOP; use its DT range for observation only. */
++	np = of_find_node_by_path("/clock-controller@12100000");
++	if (!np)
++		return;
++	if (!of_device_is_compatible(np, "samsung,exynos9610-cmu-top")) {
++		of_node_put(np);
++		return;
++	}
++	top = of_iomap(np, 0);
++	of_node_put(np);
++	if (!top)
++		return;
++	dump_regs(top, top_regs, ARRAY_SIZE(top_regs), "top-read-only");
++	iounmap(top);
++}
++static void decode_rates(void)
++{
++	void __iomem *cmu = blocks[CMU].io;
++	u32 con = readl(cmu + AUD_PLL), m = FIELD_GET(GENMASK(25, 16), con);
++	u32 p = FIELD_GET(GENMASK(13, 8), con), s = con & 7;
++	s16 k = (s16)readl(cmu + 0x16c);
++	s64 mult = (s64)m * 65536 + k;
++	u64 hz = 0, out;
++
++	if (p && mult > 0)
++		hz = div64_u64(26000000ULL * mult, (u64)p * 65536 * (1 << s));
++	pr_info("abox09: PLL M=%u P=%u S=%u K=%d calculated=%llu Hz en=%u locked=%u mux=%u\n",
++		m, p, s, k, hz, !!(con & BIT(31)), !!(con & BIT(29)), !!(con & BIT(4)));
++	/* A bypassed PLL delivers the oscillator, not the programmed PLL rate. */
++	out = !(con & BIT(4)) ? 26000000 :
++		((con & (BIT(31) | BIT(29))) == (BIT(31) | BIT(29)) ? hz : 0);
++	pr_info("abox09: derived audif=%llu Hz (0=unverified), divider=%u\n",
++		div64_u64(out, (readl(cmu + 0x1800) & 0x1ff) + 1),
++		(readl(cmu + 0x1800) & 0x1ff) + 1);
++}
++static int wait_clear(u32 off, u32 busy)
++{
++	u32 v;
++
++	if (!busy)
++		return 0;
++	return readl_poll_timeout(blocks[CMU].io + off, v, !(v & busy), 10, 10000);
++}
++/* Only a single owner; do not use concurrently with a production CMU driver. */
++static int update(u32 off, u32 mask, u32 value, u32 busy)
++{
++	void __iomem *reg = blocks[CMU].io + off;
++	u32 old, new;
++	int ret;
++
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	ret = wait_clear(off, busy);
++	if (ret)
++		return ret;
++	old = readl(reg);
++	new = (old & ~mask) | (value & mask);
++	if ((old & mask) == (new & mask))
++		return 0;
++	if (nchanges >= ARRAY_SIZE(journal))
++		return -ENOSPC;
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	journal[nchanges++] = (struct change){ off, mask, old, busy };
++	pr_info("abox09: write cmu +%04x mask=%08x %08x -> %08x\n", off, mask, old, new);
++	writel(new, reg);
++	ret = wait_clear(off, busy);
++	if (ret)
++		return ret;
++	if ((readl(reg) & mask) != (new & mask))
++		return -EIO;
++	return power_guard(true);
++}
++static int gate_on(u32 off)
++{
++	u32 v;
++	int ret = power_guard(true);
++
++	if (ret)
++		return ret;
++	v = readl(blocks[CMU].io + off);
++	/* Same pass semantics as vendor CAL ra_set_gate(). */
++	if (v & GATE_MANUAL)
++		return update(off, GATE_VALUE, GATE_VALUE, 0);
++	return update(off, GATE_AUTO, 0, 0);
++}
++static int qch_on(u32 off)
++{
++	u32 v;
++	int ret = power_guard(true);
++
++	if (ret)
++		return ret;
++	v = readl(blocks[CMU].io + off);
++	/* Match pinned exynos9610_qch_enable(): automatic QCH left alone. */
++	if (v & QCH_ENABLE)
++		return 0;
++	return update(off, QCH_REQUEST, QCH_REQUEST, 0);
++}
++static int restore_to(unsigned int keep)
++{
++	struct change *c;
++	void __iomem *reg;
++	u32 v;
++	int ret;
++
++	if (nchanges <= keep)
++		return 0;
++	ret = power_guard(true);
++	if (ret)
++		goto fail;
++	while (nchanges > keep) {
++		ret = power_guard(true);
++		if (ret)
++			goto fail;
++		c = &journal[nchanges - 1];
++		reg = blocks[CMU].io + c->off;
++		ret = wait_clear(c->off, c->busy);
++		if (ret)
++			goto fail;
++		ret = power_guard(true);
++		if (ret)
++			goto fail;
++		v = readl(reg);
++		writel((v & ~c->mask) | (c->old & c->mask), reg);
++		ret = wait_clear(c->off, c->busy);
++		if (ret || (readl(reg) & c->mask) != (c->old & c->mask)) {
++			ret = ret ?: -EIO;
++			goto fail;
++		}
++		pr_info("abox09: restored cmu +%04x mask=%08x\n", c->off, c->mask);
++		nchanges--;
++		ret = power_guard(true);
++		if (ret)
++			goto fail;
++	}
++	pr_info("abox09: clock fields restored to checkpoint\n");
++	return 0;
++fail:
++	pr_crit("abox09: rollback incomplete (%d), %u fields remain; reboot, do not retry\n",
++		ret, nchanges);
++	return ret;
++}
++static int exercise_bus(void)
++{
++	int ret;
++	u32 version, mmu, major, minor;
++
++	/* AUD_USER select=0: 26 MHz oscillator; AUD_BUS select=1: AUD_USER.
++	 * No AUD PLL/DVFS, CPU, display, SYSREG, or serial-pin writes.
++	 */
++	ret = update(AUD_USER, BIT(4), 0, BIT(7));
++	if (ret)
++		return ret;
++	ret = update(AUD_BUS, BIT(0), BIT(0), BIT(16));
++	if (ret)
++		return ret;
++	ret = gate_on(0x2040); /* audio bus */
++	if (ret)
++		return ret;
++	ret = gate_on(0x20a4); /* audio reset synchronizer clock */
++	if (ret)
++		return ret;
++	ret = gate_on(0x2020); /* ABOX ACLK */
++	if (ret)
++		return ret;
++	ret = qch_on(0x3014);
++	if (ret)
++		return ret;
++	ret = gate_on(0x20b0); /* audio SysMMU */
++	if (ret)
++		return ret;
++	ret = qch_on(0x3060);
++	if (ret)
++		return ret;
++	usleep_range(1000, 2000);
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	dump_regs(blocks[CMU].io, cmu_regs, ARRAY_SIZE(cmu_regs), "exercise");
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	pr_info("abox09: reading ABOX version now\n");
++	version = readl(blocks[SFR].io + 4);
++	pr_info("abox09: ABOX version=%08x\n", version);
++	if (!version || version == U32_MAX)
++		return -ENODEV;
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	dump_regs(blocks[SFR].io, sfr_regs, ARRAY_SIZE(sfr_regs), "abox");
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	pr_info("abox09: reading SysMMU version now\n");
++	mmu = readl(blocks[SMMU].io + 0x34);
++	major = (mmu >> 28) & 0xf;
++	minor = (mmu >> 21) & 0x7f;
++	pr_info("abox09: SysMMU version=%08x decoded=%u.%u\n", mmu, major, minor);
++	if (!mmu || mmu == U32_MAX || !major)
++		return -ENODEV;
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++	pr_info("abox09: SysMMU ctrl=%08x status=%08x\n",
++		readl(blocks[SMMU].io), readl(blocks[SMMU].io + 8));
++	if (major == 7) {
++		u32 capa0 = readl(blocks[SMMU].io + 0x870);
++
++		pr_info("abox09: SysMMU v7 capa0=%08x\n", capa0);
++		if (capa0 & BIT(11))
++			pr_info("abox09: SysMMU v7 capa1=%08x\n",
++				readl(blocks[SMMU].io + 0x874));
++	} else if (major == 5 || major == 6) {
++		u32 capa = readl(blocks[SMMU].io + 0x30);
++
++		pr_info("abox09: SysMMU capa=%08x\n", capa);
++		if (capa & BIT(11))
++			pr_info("abox09: SysMMU capa1=%08x\n",
++				readl(blocks[SMMU].io + 0x38));
++	} else {
++		pr_err("abox09: unexpected SysMMU version, stopping\n");
++		return -ENODEV;
++	}
++	ret = power_guard(true);
++	if (ret)
++		return ret;
++
++	return power_guard(true);
++}
++
++#define FW_DRAM_SIZE (18 * SZ_1M)
++#define FW_PRIV_SIZE (8 * SZ_1M)
++#define FW_TOTAL_SIZE (FW_DRAM_SIZE + FW_PRIV_SIZE)
++#define FW_DRAM_IOVA 0x80000000UL
++#define FW_PRIV_IOVA 0xe0000000UL
++
++
++/* The r2 inventory identified these byte-for-byte staging images. This
++ * check identifies the input used by the experiment, not an execution ABI.
++ */
++static const u8 sram_digest[SHA256_DIGEST_SIZE] = {
++	0x6f, 0x77, 0x85, 0x3b, 0x71, 0x4e, 0x7b, 0x54,
++	0x1a, 0x83, 0x3b, 0x12, 0x71, 0x4c, 0x34, 0x57,
++	0x6c, 0x89, 0x29, 0xd0, 0xe9, 0x9a, 0x21, 0x23,
++	0xa5, 0x1a, 0x37, 0xf1, 0xec, 0x34, 0x52, 0x83,
++};
++static const u8 dram_digest[SHA256_DIGEST_SIZE] = {
++	0x7f, 0xe6, 0xdd, 0xbf, 0xb0, 0xe2, 0xbb, 0xa0,
++	0xc2, 0x6b, 0x73, 0xa1, 0x69, 0xcb, 0xcb, 0xc9,
++	0x18, 0xb7, 0x31, 0x2a, 0x07, 0x9d, 0x1e, 0x2b,
++	0xe1, 0xd1, 0x45, 0x9f, 0x34, 0x1b, 0x09, 0xb9,
++};
++
++static int load_image(struct device *dev, const char *name, size_t size,
++		      const u8 *expected, const struct firmware **fw)
++{
++	u8 digest[SHA256_DIGEST_SIZE];
++	int ret;
++
++	ret = request_firmware_direct(fw, name, dev);
++	if (ret)
++		return ret;
++	if ((*fw)->size != size)
++		goto bad_image;
++	sha256((*fw)->data, size, digest);
++	if (memcmp(digest, expected, sizeof(digest)))
++		goto bad_image;
++	return 0;
++
++bad_image:
++	release_firmware(*fw);
++	*fw = NULL;
++	return -EBADMSG;
++}
++
++static int preflight_inputs(struct device *dev, struct reserved_mem **rmem,
++			    const struct firmware **sram,
++			    const struct firmware **dram)
++{
++	struct device_node *np = of_parse_phandle(dev->of_node, "memory-region", 0);
++	int ret;
++
++	if (!np)
++		return -EINVAL;
++
++	if (!of_property_read_bool(np, "no-map") ||
++	    of_property_read_bool(np, "reusable")) {
++		of_node_put(np);
++		return -EINVAL;
++	}
++	*rmem = of_reserved_mem_lookup(np);
++	of_node_put(np);
++	if (!*rmem || (*rmem)->size != FW_TOTAL_SIZE ||
++	    !IS_ALIGNED((*rmem)->base, SZ_1M) ||
++	    (*rmem)->base < 0x80000000ULL ||
++	    (*rmem)->base > 0xbab00000ULL - FW_TOTAL_SIZE)
++		return -EINVAL;
++
++	ret = load_image(dev, "a51-abox09-r3/sram-offline.bin",
++			 SRAM_SIZE, sram_digest, sram);
++	if (ret)
++		return ret;
++	return load_image(dev, "a51-abox09-r3/dram-offline.bin",
++			  FW_DRAM_SIZE, dram_digest, dram);
++}
++
++/* Only the observed off/disabled inherited state may be changed. Never
++ * assert CPU power or execution. A reboot restores the inherited request.
++ */
++static int clear_cpu_request(void)
++{
++	u32 cfg, status, option, pd;
++	int ret;
++
++	ret = stable_guard();
++	if (ret || !inherited_request)
++		return ret;
++	pr_info("abox09: clearing inherited CPU power request (vendor CPU-off sequence)\n");
++	ret = regmap_update_bits(pmu, CPU_CFG, CPU_PWR, 0);
++	if (ret)
++		goto lost;
++	ret = regmap_read_poll_timeout(pmu, CPU_STATUS, status,
++				       !(status & CPU_PWR), 100, 100000);
++	if (ret)
++		goto lost;
++	ret = regmap_read(pmu, CPU_CFG, &cfg);
++	if (ret)
++		goto lost;
++	ret = regmap_read(pmu, CPU_OPTION, &option);
++	if (ret)
++		goto lost;
++	ret = regmap_read(pmu, PD_STATUS, &pd);
++	if (ret)
++		goto lost;
++	if (cfg != (initial_cfg & ~CPU_PWR) || option != initial_option ||
++	    (status & CPU_PWR) || (pd & 0xf) != 0xf) {
++		ret = -EIO;
++		goto lost;
++	}
++	/* Request changed by us, so establish a new exact-match guard. */
++	guard_armed = false;
++	ret = stable_guard();
++	if (!ret && !inherited_request)
++		return 0;
++	ret = ret ?: -EIO;
++lost:
++	guard_lost = true;
++	pr_crit("abox09: CPU-off transition not verified; reboot\n");
++	return ret;
++}
++
++static int open_cpu_sram(void)
++{
++	static const u32 gates[] = { 0x2098, 0x2094, 0x202c, 0x2030 };
++	int ret, i;
++
++	ret = stable_guard();
++	if (ret || inherited_request)
++		return ret ?: -EBUSY;
++	ret = update(0x1008, BIT(0), BIT(0), BIT(16));
++	for (i = 0; !ret && i < ARRAY_SIZE(gates); i++)
++		ret = gate_on(gates[i]);
++	if (!ret)
++		ret = qch_on(0x3000);
++	if (!ret)
++		usleep_range(1000, 2000);
++	return ret ?: stable_guard();
++}
++
++/* No code is executed. Snapshot, write the exact vendor-format image, read
++ * it back and restore the previous SRAM. Check state before each chunk.
++ */
++static int stage_sram(const struct firmware *fw)
++{
++	u8 *old, *check;
++	size_t off, n, written = 0;
++	int ret, undo;
++
++	if (fw->size != SRAM_SIZE)
++		return -EINVAL;
++	old = kvmalloc(SRAM_SIZE, GFP_KERNEL);
++	check = kmalloc(PAGE_SIZE, GFP_KERNEL);
++	if (!old || !check) {
++		ret = -ENOMEM;
++		goto free;
++	}
++	ret = open_cpu_sram();
++	if (ret)
++		goto clocks;
++	pr_info("abox09: SRAM snapshot start (CPU request/status/execution all off)\n");
++	for (off = 0; off < SRAM_SIZE; off += n) {
++		n = min_t(size_t, PAGE_SIZE, SRAM_SIZE - off);
++		ret = power_guard(true);
++		if (ret)
++			goto clocks;
++		memcpy_fromio(old + off, blocks[SRAM].io + off, n);
++	}
++	for (off = 0; off < SRAM_SIZE; off += n) {
++		n = min_t(size_t, PAGE_SIZE, SRAM_SIZE - off);
++		ret = power_guard(true);
++		if (ret)
++			goto restore_sram;
++		memcpy_toio(blocks[SRAM].io + off, fw->data + off, n);
++		written = off + n;
++		wmb();
++		memcpy_fromio(check, blocks[SRAM].io + off, n);
++		if (memcmp(check, fw->data + off, n)) {
++			ret = -EIO;
++			goto restore_sram;
++		}
++	}
++	pr_info("abox09: all %zu SRAM image bytes verified\n", fw->size);
++restore_sram:
++	for (off = 0; off < written; off += n) {
++		n = min_t(size_t, PAGE_SIZE, written - off);
++		undo = power_guard(true);
++		if (undo) {
++			ret = undo;
++			goto clocks;
++		}
++		memcpy_toio(blocks[SRAM].io + off, old + off, n);
++		wmb();
++		memcpy_fromio(check, blocks[SRAM].io + off, n);
++		if (memcmp(check, old + off, n)) {
++			pr_crit("abox09: SRAM restore mismatch at %zx\n", off);
++			ret = -EIO;
++		}
++	}
++	if (!ret)
++		pr_info("abox09: original SRAM restored and verified\n");
++clocks:
++	undo = restore_to(bus_changes);
++	if (undo)
++		ret = undo;
++free:
++	kvfree(old);
++	kfree(check);
++	return ret;
++}
++
++/* Mainline SysMMU has no remove method and retains its first dma_dev.
++ * Once exposed, this experimental clock provider is held until reboot.
++ * The clock object describes the actual held 26 MHz path, not a pretend
++ * independently switchable production clock. The shared display path is
++ * never changed. Do not suspend the phone during this experiment.
++ */
++static int a51_clock_probe(struct platform_device *pdev)
++{
++	struct device_node *np, *root;
++	const char *model;
++	const struct firmware *sram = NULL, *dram = NULL;
++	struct reserved_mem *rmem;
++	int ret, i;
++
++	if (!arm || hw_attempted)
++		return -EPERM;
++	root = of_find_node_by_path("/");
++	if (!root)
++		goto unsupported;
++	ret = of_property_read_string(root, "model", &model);
++	if (!ret && strcmp(model, "Samsung A51 EUR OPEN REV01 based on Exynos9611"))
++		ret = -ENODEV;
++	of_node_put(root);
++	if (ret)
++		goto unsupported;
++	/* Verify mainline actually reserved the 26 MiB and firmware is exact
++	 * before changing anything in the audio clock or power domains.
++	 */
++	ret = preflight_inputs(&pdev->dev, &rmem, &sram, &dram);
++	release_firmware(sram);
++	release_firmware(dram);
++	if (ret) {
++		WRITE_ONCE(result, INPUT_FAILED);
++		return dev_err_probe(&pdev->dev, ret,
++				     "ABOX reservation or firmware check failed\n");
++	}
++	np = of_find_node_by_path("/system-controller@11860000");
++	if (!np)
++		goto unsupported;
++	pmu = syscon_node_to_regmap(np);
++	of_node_put(np);
++	if (IS_ERR(pmu)) {
++		WRITE_ONCE(result, INPUT_FAILED);
++		return dev_err_probe(&pdev->dev, PTR_ERR(pmu), "ABOX PMU unavailable\n");
++	}
++	pr_info("abox09: revision=4\n");
++	/* Nothing after this point may be retried without a fresh boot. Keep
++	 * the PM guard alive even if clearing the firmware CPU request fails.
++	 */
++	hw_attempted = true;
++	__module_get(THIS_MODULE);
++	ret = stable_guard();
++	if (ret)
++		goto fail;
++	for (i = 0; i < ARRAY_SIZE(blocks); i++) {
++		ret = map_block(&blocks[i]);
++		if (ret)
++			goto fail;
++	}
++	initial_pll = readl(blocks[CMU].io + AUD_PLL);
++	initial_pll_k = readl(blocks[CMU].io + 0x16c);
++	initial_audif = readl(blocks[CMU].io + 0x1800);
++	/* Restrict this experimental driver to the exact r2 identities. */
++	if (initial_pll != 0xa02d0110 || (initial_pll_k & 0xffff) != 0x5eff ||
++	    initial_audif != 0x17) {
++		ret = -ENODEV;
++		goto fail;
++	}
++	decode_rates();
++	ret = exercise_bus();
++	if (ret)
++		goto fail;
++	if (readl(blocks[SFR].io) != 0x41424f58 ||
++	    readl(blocks[SFR].io + 4) != 0x01110000 ||
++	    readl(blocks[SMMU].io + 0x34) != 0x7040000f ||
++	    readl(blocks[SMMU].io + 0x870) != 0x20823800 ||
++	    readl(blocks[SMMU].io + 0x874) != 0x11) {
++		ret = -ENODEV;
++		goto fail;
++	}
++	ret = clear_cpu_request();
++	if (ret)
++		goto fail;
++	bus_changes = nchanges;
++	/* Hand the SysMMU MMIO reservation over to the real mainline driver. */
++	iounmap(blocks[SMMU].io);
++	release_mem_region(blocks[SMMU].base, blocks[SMMU].size);
++	blocks[SMMU].io = NULL;
++	held_bus = clk_hw_register_fixed_rate(&pdev->dev, "a51-abox09-held-bus",
++					      NULL, 0, 26000000);
++	if (IS_ERR(held_bus)) {
++		ret = PTR_ERR(held_bus);
++		goto fail;
++	}
++	/* Mark readiness before provider registration can trigger consumers. */
++	smp_store_release(&provider_ready, true);
++	WRITE_ONCE(result, WAITING);
++	ret = of_clk_add_hw_provider(pdev->dev.of_node, of_clk_hw_simple_get, held_bus);
++	if (ret) {
++		smp_store_release(&provider_ready, false);
++		clk_hw_unregister_fixed_rate(held_bus);
++		goto fail;
++	}
++	pr_info("abox09: held bus registered; module pinned until reboot\n");
++	return 0;
++fail:
++	if (nchanges && restore_to(0))
++		pr_crit("abox09: clock rollback incomplete; reboot\n");
++	unmap_blocks();
++	WRITE_ONCE(result, CLOCK_FAILED);
++	pr_err("abox09: clock preflight failed %d\n", ret);
++	return ret;
++
++unsupported:
++	WRITE_ONCE(result, INPUT_FAILED);
++	return dev_err_probe(&pdev->dev, -ENODEV, "unsupported ABOX platform\n");
++}
++
++static int verify_mapping(struct iommu_domain *domain, unsigned long iova,
++			  phys_addr_t phys, size_t len)
++{
++	size_t off;
++
++	for (off = 0; off < len; off += PAGE_SIZE)
++		if (iommu_iova_to_phys(domain, iova + off) != phys + off)
++			return -EIO;
++	pr_info("abox09: IOVA %08lx -> %pa, %zu bytes: software page-table walk verified\n",
++		iova, &phys, len);
++	return 0;
++}
++
++static int a51_master_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct device_node *np;
++	struct reserved_mem *rmem;
++	struct platform_device *smmu;
++	struct iommu_domain *domain = NULL;
++	const struct firmware *sram = NULL, *dram = NULL;
++	void __iomem *mem = NULL;
++	u8 *check = NULL;
++	size_t off, n, dram_mapped = 0, priv_mapped = 0;
++	bool attached = false, master_pm = false, smmu_pm = false;
++	int ret, cleanup = 0;
++
++	if (!smp_load_acquire(&provider_ready))
++		return -EPROBE_DEFER;
++	/* A failed run is bound, not automatically retried. */
++	WRITE_ONCE(result, RUNNING);
++	ret = stable_guard();
++	if (ret || inherited_request) {
++		ret = ret ?: -EBUSY;
++		goto done;
++	}
++	/* Re-check the images in the consumer; the earlier precondition
++	 * checks must not be treated as trust in mutable filesystem paths.
++	 */
++	ret = preflight_inputs(dev, &rmem, &sram, &dram);
++	if (ret)
++		goto done;
++	pr_info("abox09: isolated firmware reservation %pa size=%pa\n", &rmem->base, &rmem->size);
++	np = of_parse_phandle(dev->of_node, "iommus", 0);
++	smmu = np ? of_find_device_by_node(np) : NULL;
++	of_node_put(np);
++	if (!smmu) {
++		ret = -ENODEV;
++		goto done;
++	}
++	if (!smmu->dev.driver || strcmp(smmu->dev.driver->name, "exynos-sysmmu") ||
++	    !iommu_get_domain_for_dev(dev)) {
++		ret = -ENODEV;
++		goto put_smmu;
++	}
++	pm_runtime_enable(dev);
++	ret = pm_runtime_resume_and_get(dev);
++	if (ret < 0) {
++		pm_runtime_disable(dev);
++		goto put_smmu;
++	}
++	master_pm = true;
++	ret = pm_runtime_resume_and_get(&smmu->dev);
++	if (ret < 0)
++		goto put_smmu;
++	smmu_pm = true;
++	domain = iommu_paging_domain_alloc(dev);
++	if (IS_ERR(domain)) {
++		ret = PTR_ERR(domain);
++		domain = NULL;
++		goto put_smmu;
++	}
++	ret = iommu_attach_device(domain, dev);
++	if (ret)
++		goto put_smmu;
++	attached = true;
++	if (iommu_get_domain_for_dev(dev) != domain) {
++		ret = -EIO;
++		goto put_smmu;
++	}
++	ret = iommu_map(domain, FW_DRAM_IOVA, rmem->base, FW_DRAM_SIZE,
++			IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
++	if (ret)
++		goto put_smmu;
++	dram_mapped = FW_DRAM_SIZE;
++	ret = iommu_map(domain, FW_PRIV_IOVA, rmem->base + FW_DRAM_SIZE,
++			FW_PRIV_SIZE, IOMMU_READ | IOMMU_WRITE, GFP_KERNEL);
++	if (ret)
++		goto put_smmu;
++	priv_mapped = FW_PRIV_SIZE;
++	ret = verify_mapping(domain, FW_DRAM_IOVA, rmem->base, FW_DRAM_SIZE);
++	if (!ret)
++		ret = verify_mapping(domain, FW_PRIV_IOVA, rmem->base + FW_DRAM_SIZE, FW_PRIV_SIZE);
++	if (ret)
++		goto put_smmu;
++	ret = stable_guard();
++	if (ret)
++		goto put_smmu;
++	mem = ioremap_wc(rmem->base, FW_TOTAL_SIZE);
++	check = kmalloc(PAGE_SIZE, GFP_KERNEL);
++	if (!mem || !check) {
++		ret = -ENOMEM;
++		goto put_smmu;
++	}
++	/* Reserved no-map memory, not display CMA or arbitrary system RAM. */
++	memcpy_toio(mem, dram->data, FW_DRAM_SIZE);
++	memset_io(mem + FW_DRAM_SIZE, 0, FW_PRIV_SIZE);
++	wmb();
++	for (off = 0; off < FW_TOTAL_SIZE; off += n) {
++		n = min_t(size_t, PAGE_SIZE, FW_TOTAL_SIZE - off);
++		memcpy_fromio(check, mem + off, n);
++		if (off < FW_DRAM_SIZE ? memcmp(check, dram->data + off, n) :
++		    !!memchr_inv(check, 0, n)) {
++			ret = -EIO;
++			goto put_smmu;
++		}
++	}
++	pr_info("abox09: DRAM image and zeroed private region readback passed\n");
++	ret = stage_sram(sram);
++	if (ret)
++		goto put_smmu;
++	if (readl(blocks[CMU].io + AUD_PLL) != initial_pll ||
++	    readl(blocks[CMU].io + 0x16c) != initial_pll_k ||
++	    readl(blocks[CMU].io + 0x1800) != initial_audif)
++		ret = -EIO;
++put_smmu:
++	/* Never touch translation state on loss of CPU/domain guard. The
++	 * reserved region, domain, clocks and PM refs stay pinned until reboot.
++	 */
++	if (!power_guard(true)) {
++		if (priv_mapped && iommu_unmap(domain, FW_PRIV_IOVA, priv_mapped) != priv_mapped)
++			cleanup = -EIO;
++		if (dram_mapped && iommu_unmap(domain, FW_DRAM_IOVA, dram_mapped) != dram_mapped)
++			cleanup = -EIO;
++		if (!cleanup && attached) {
++			iommu_detach_device(domain, dev);
++			if (iommu_get_domain_for_dev(dev) == domain)
++				cleanup = -EIO;
++		}
++		if (!cleanup && domain)
++			iommu_domain_free(domain);
++		if (!cleanup && smmu_pm)
++			pm_runtime_put_sync(&smmu->dev);
++		if (!cleanup && master_pm) {
++			pm_runtime_put_sync(dev);
++			pm_runtime_disable(dev);
++		}
++	} else {
++		cleanup = -EBUSY;
++	}
++	if (cleanup)
++		pr_crit("abox09: IOMMU cleanup incomplete; reboot, never retry\n");
++	else
++		pr_info("abox09: temporary IOVA mappings removed and domain released\n");
++	put_device(&smmu->dev);
++	ret = ret ?: cleanup;
++done:
++	if (mem)
++		iounmap(mem);
++	kfree(check);
++	release_firmware(dram);
++	release_firmware(sram);
++	WRITE_ONCE(result, ret ? PREFLIGHT_FAILED : PASS);
++	dev_info(dev, "abox09: result=%s ret=%d; DSP execution NOT attempted\n",
++		 state_names[READ_ONCE(result)], ret);
++	return 0;
++}
++
++static const struct of_device_id clock_match[] = {
++	{ .compatible = "samsung,a51-abox09-clock" }, { }
++};
++static const struct of_device_id master_match[] = {
++	{ .compatible = "samsung,a51-abox09-preflight" }, { }
++};
++static struct platform_driver clock_driver = {
++	.probe = a51_clock_probe,
++	.driver = { .name = "a51-abox09-clock", .of_match_table = clock_match,
++		    .suppress_bind_attrs = true, .probe_type = PROBE_FORCE_SYNCHRONOUS },
++};
++static struct platform_driver master_driver = {
++	.probe = a51_master_probe,
++	.driver = { .name = "a51-abox09-preflight", .of_match_table = master_match,
++		    .suppress_bind_attrs = true, .probe_type = PROBE_FORCE_SYNCHRONOUS },
++};
++static int __init abox09_init(void)
++{
++	int ret;
++
++	if (!arm)
++		return -EPERM;
++	ret = register_pm_notifier(&a51_abox_pm_notifier);
++	if (ret)
++		return ret;
++	ret = platform_driver_register(&master_driver);
++	if (ret)
++		goto unregister_pm;
++	ret = platform_driver_register(&clock_driver);
++	if (ret)
++		goto unregister_master;
++	return 0;
++
++unregister_master:
++	platform_driver_unregister(&master_driver);
++unregister_pm:
++	unregister_pm_notifier(&a51_abox_pm_notifier);
++	return ret;
++}
++static void __exit abox09_exit(void)
++{
++	platform_driver_unregister(&clock_driver);
++	platform_driver_unregister(&master_driver);
++	unregister_pm_notifier(&a51_abox_pm_notifier);
++}
++module_init(abox09_init);
++module_exit(abox09_exit);
++MODULE_LICENSE("GPL");
++MODULE_VERSION("09.4");
++MODULE_DESCRIPTION("Galaxy A51 phase 09 r4 guarded SRAM and SysMMU staging");
+diff --git a/arch/arm64/boot/dts/exynos/abox09.dtsi b/arch/arm64/boot/dts/exynos/abox09.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/exynos/abox09.dtsi
+@@ -0,0 +1,33 @@
++/* Experimental REV01-only, no autonomous DSP startup. */
++&{/reserved-memory} {
++	abox09_mem: abox09-firmware {
++		size = <0x01a00000>;
++		alignment = <0x0 0x00100000>;
++		alloc-ranges = <0x0 0x80000000 0x3ab00000>;
++		no-map;
++	};
++};
++
++/ {
++	abox09_clk: abox09-clock {
++		compatible = "samsung,a51-abox09-clock";
++		#clock-cells = <0>;
++		memory-region = <&abox09_mem>;
++	};
++
++	abox09_smmu: iommu@14920000 {
++		compatible = "samsung,exynos-sysmmu";
++		reg = <0x0 0x14920000 0x9000>;
++		interrupts = <0 216 4>;
++		clocks = <&abox09_clk>;
++		clock-names = "sysmmu";
++		#iommu-cells = <0>;
++		samsung,a51-abox09-diagnostic;
++	};
++
++	abox09-preflight {
++		compatible = "samsung,a51-abox09-preflight";
++		iommus = <&abox09_smmu>;
++		memory-region = <&abox09_mem>;
++	};
++};
+diff --git a/drivers/iommu/exynos-iommu.c b/drivers/iommu/exynos-iommu.c
+--- a/drivers/iommu/exynos-iommu.c
++++ b/drivers/iommu/exynos-iommu.c
+@@ -657,6 +657,12 @@ static void __sysmmu_enable(struct sysmmu_drvdata *data)
+ 	__sysmmu_enable_vid(data);
+ 	writel(CTRL_ENABLE, data->sfrbase + REG_MMU_CTRL);
+ 	data->active = true;
++	if (of_property_read_bool(data->sysmmu->of_node, "samsung,a51-abox09-diagnostic"))
++		dev_info(data->sysmmu, "abox09: enabled ctrl=%08x cfg=%08x ptbase=%08x pgtable=%pa\n",
++			 readl(data->sfrbase + REG_MMU_CTRL),
++			 readl(data->sfrbase + REG_MMU_CFG),
++			 readl(SYSMMU_REG(data, pt_base)), &data->pgtable);
++
+ 	spin_unlock_irqrestore(&data->lock, flags);
+ 
+ 	/*

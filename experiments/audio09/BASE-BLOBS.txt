@@ -1,0 +1,5 @@
+704f47d0bd4db2646970b532ae7c0aea64bfd46c arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+db2d95bf156e08c09b13c8cfd99d4a0615c2f6bf drivers/regulator/s2mpu09-regulator.c
+b9c11f67315f0bc0b5a4a4100ebd315fac25927e drivers/misc/Kconfig
+b32a2597d2467bc8883ef81a89ab76544c3c9285 drivers/misc/Makefile
+8efc479fedd18b96224b9ac5510347000b6d8bbf arch/arm64/boot/dts/exynos/exynos9611.dtsi
