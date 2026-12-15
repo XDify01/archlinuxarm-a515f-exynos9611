@@ -1,17 +1,16 @@
 # Galaxy A51 REV01 sensors: Hall and CHUB bring-up
 
 The direct flip-cover Hall sensor has a Linux GPIO switch definition. It is
-**disabled by default** because an unqualified lid signal can affect desktop
-power policy. The CHUB (Context Hub) is **not activated** by this work. The
+**enabled by default** on the A51 REV01. It reports `EV_SW/SW_LID`,
+which desktop power managers may act on. It does not enable wake or suspend. The CHUB (Context Hub) is **not activated** by this work. The
 firmware checker runs entirely on the host and never talks to the phone.
 Accelerometer, gyroscope, magnetometer and ambient light are not yet exposed.
 
 ## Test the direct Hall switch
 
-1. In a test-only version of the builder's cumulative kernel patch, change
-   `status = "disabled"` to `status = "okay"` **only inside `hall-switch`**.
-   This is the node with label `a51-hall`. Build with the existing builder and
-   use its matching BOOT/modules. Keep the known-good BOOT and modules handy.
+1. Build the kernel and BOOT using the existing builder and install the
+   matching modules. No DTS edit or config change is needed. Keep the
+   known-good BOOT and modules handy.
 2. Keep the existing suspend masks. Before testing a lid switch with a desktop
    active, disable any lid-triggered suspend or display action or test from a
    text console with desktop power management stopped. Do not change other
@@ -29,8 +28,8 @@ Accelerometer, gyroscope, magnetometer and ambient light are not yet exposed.
    changes. Verify power/volume buttons, touch IRQs, and display behavior.
    Without a compatible cover, registration and a stable open state are not a
    functional test. Do not treat an unchanging or reversed level as proof.
-4. A normal build must not register `a51-hall`; the test-only DT change is the
-   only opt-in. Roll back if input or display behavior worsens.
+4. Without a cover, check that the input device registers and stays open
+   without spurious events. Roll back if input or display behavior worsens.
 
 Vendor EUR OPEN REV01 selects the common Hall definition `gpa0-3`. The
 ordinary vendor Hall driver reports `SW_LID` on the inverse of the raw level

@@ -335,10 +335,10 @@ index 000000000..d22e5ffe2
 +  samsung,keep-phy-active-on-host-exit: keep PHY suspend disabled until
 +    xHCI unregister completes (USB2 DRD test). Does not delay VBUS shutdown.
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..a2bad3c90 100644
+index 9b3e3d42e..b2677b14d 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-@@ -20,6 +20,32 @@ / {
+@@ -20,6 +20,32 @@
  	model = "Samsung A51 EUR OPEN REV01 based on Exynos9611";
  	compatible = "samsung,armv8", "samsung,exynos9610";
  
@@ -371,7 +371,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	mshc: mmc@13550000 {
  		compatible = "samsung,exynos9611-dw-mshc";
  		reg = <0x0 0x13550000 0x2000>;
-@@ -82,10 +108,10 @@ mshc: mmc@13550000 {
+@@ -82,10 +108,10 @@
  	};
  
  	/*
@@ -386,7 +386,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	 */
  	usb_vbus: regulator-usb-vbus {
  		compatible = "regulator-fixed";
-@@ -146,7 +172,10 @@ usb_dwc3: dwc3 {
+@@ -146,7 +172,10 @@
  			interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
  			phys = <&usb_phy 0>;
  			phy-names = "usb2-phy";
@@ -398,7 +398,7 @@ index 9b3e3d42e..a2bad3c90 100644
  			maximum-speed = "high-speed";
  			snps,dis-u2-freeclk-exists-quirk;
  			snps,dis_enblslpm_quirk;
-@@ -195,6 +224,12 @@ memory@80000000 {
+@@ -195,6 +224,12 @@
  		      <0x9 0x00000000 0x80000000>;
  	};
  
@@ -411,7 +411,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	gpio-keys {
  		compatible = "gpio-keys";
  		label = "a51-keys";
-@@ -223,6 +258,24 @@ power {
+@@ -223,6 +258,24 @@
  		};
  	};
  
@@ -421,8 +421,8 @@ index 9b3e3d42e..a2bad3c90 100644
 +		label = "a51-hall";
 +		pinctrl-names = "default";
 +		pinctrl-0 = <&hall_irq>;
-+		/* Opt in for bring-up; EV_SW/SW_LID can affect desktop policy. */
-+		status = "disabled";
++		/* EV_SW/SW_LID can affect desktop power policy. */
++		status = "okay";
 +
 +		flip-cover {
 +			label = "Flip Cover";
@@ -436,7 +436,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	/*
  	 * Reservation structure follows MAINLINE/arch/arm64/boot/dts/exynos/
  	 * exynos9810-starlte.dts:68-82. The range is from
-@@ -234,6 +287,26 @@ reserved-memory {
+@@ -234,6 +287,26 @@
  		#size-cells = <1>;
  		ranges;
  
@@ -463,7 +463,7 @@ index 9b3e3d42e..a2bad3c90 100644
  		/*
  		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
  		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
-@@ -277,7 +350,7 @@ wifibt_mem: wifibt@c9000000 {
+@@ -277,7 +350,7 @@
  		cma_reserved: linux,cma {
  			compatible = "shared-dma-pool";
  			reusable;
@@ -472,7 +472,7 @@ index 9b3e3d42e..a2bad3c90 100644
  			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
  			alloc-ranges = <0x0 0x80000000 0x80000000>;
  			linux,cma-default;
-@@ -412,6 +485,31 @@ ufs_phy: ufs-phy@13524000 {
+@@ -412,6 +485,31 @@
   */
  &i2c_0 {
  	status = "okay";
@@ -504,7 +504,7 @@ index 9b3e3d42e..a2bad3c90 100644
  };
  
  /*
-@@ -437,6 +535,7 @@ &i2c_4 {
+@@ -437,6 +535,7 @@
  	touchscreen@48 {
  		compatible = "melfas,mss100";
  		reg = <0x48>;
@@ -512,7 +512,7 @@ index 9b3e3d42e..a2bad3c90 100644
  		pinctrl-names = "default";
  		pinctrl-0 = <&attn_irq>;
  		vdd-supply = <&tsp_ldo_en>;
-@@ -444,6 +543,13 @@ touchscreen@48 {
+@@ -444,6 +543,13 @@
  };
  
  &pinctrl_alive {
@@ -526,7 +526,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	attn_irq: attn-irq-pins {
  		samsung,pins = "gpa0-0";
  		samsung,pin-function = <0xf>;
-@@ -478,18 +584,51 @@ &i2c_6 {
+@@ -478,18 +584,51 @@
  
  /*
   * SM5713 fuel gauge (I2C address 0x71).  The chip also provides the charger
@@ -580,7 +580,7 @@ index 9b3e3d42e..a2bad3c90 100644
  	};
  
  	muic: muic@25 {
-@@ -754,3 +893,112 @@ &cpuclk {
+@@ -754,3 +893,112 @@
  &cpuclk0 {
  	samsung,rail-floor-uv = <650000>;
  };
