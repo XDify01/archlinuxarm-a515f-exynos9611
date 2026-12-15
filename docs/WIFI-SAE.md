@@ -92,3 +92,53 @@ each attempt, and relevant redacted kernel journal lines. Host checks do not
 demonstrate real firmware frame delivery, SAE success, H2E interoperability,
 or PMF behavior on this handset. FT-SAE, MLO, roaming, AP operation, and
 the deferred regulatory-domain work are outside this change.
+
+## Follow-up: collect a clean four-way handshake result
+
+The first device run on a 5200 MHz transition AP demonstrated successful
+association on some SAE attempts, followed by a four-way handshake timeout.
+Receipt of one EAPOL frame by the driver is not evidence that the supplicant
+accepted it or that the peer heard a reply. A secrets prompt after that
+timeout does not establish a wrong passphrase.
+
+This follow-up delivers the actual association Request and Response IEs from
+firmware to cfg80211 when available, so wpa_supplicant sees the RSNE and PMKID
+the peer used. A cached SAE attempt can still legitimately use an open-system
+authentication frame, but must select the SAE AKM, require PMF, and supply a
+valid PMKID list. It is not a WPA2 downgrade. A fresh SAE attempt remains
+external authentication. The firmware's 4-way EAPOL transport and key-install
+dialect are unchanged; the host-built code does not prove a completed WPA3
+handshake on the handset. FT-SAE is not implemented, even when a UI lists it
+alongside SAE.
+
+1. Keep an existing WPA2 profile, use the previous working AP and local
+   console or USB Ethernet, and check baseline WPA2 before opting in. Enable
+   SAE only for the intended test boot and keep test profiles from
+   autoconnecting. Reboot for a fresh supplicant cache; don't unload WLBT.
+2. Enable only the redacted metadata trace after the boot:
+
+   ~~~sh
+   echo Y | sudo tee /sys/module/exynos9610_wlbt/parameters/eapol_trace
+   sudo journalctl -kf | grep --line-buffered 'EAPOL '
+   ~~~
+
+   Try one explicit SAE/PMF-required profile. On the existing mixed-mode AP,
+   verify SAE with the AP if possible; association alone is not a pass.
+3. A pass includes a completed four-way handshake (not just association),
+   DHCP, gateway ping, and no firmware reset or subsequent scan timeout.
+   If it stalls, the trace shows whether the driver saw EAPOL RX
+   (length/type/descriptor/key-info and matched address flags), whether
+   the supplicant sent a reply (TX handoff), and the firmware's acceptance
+   or final transmission status for that tag. It also reports the lengths
+   of association IEs and the SETKEYS status without disclosing key data.
+   These are distinct observations; a queued TX is not an air ACK.
+4. Turn tracing off after one comparison run:
+
+   ~~~sh
+   echo N | sudo tee /sys/module/exynos9610_wlbt/parameters/eapol_trace
+   ~~~
+
+Share just the new 'EAPOL ' metadata lines and any host status/timeout, not
+credentials, MACs, RSNE/PMKID bytes or general firmware hex dumps. If the
+first test works, repeat an immediate same-profile disconnect and reconnect
+to check PMKSA caching; also recheck the baseline WPA2 profile and scanning.

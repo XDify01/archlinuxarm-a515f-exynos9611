@@ -33,6 +33,14 @@ further requests are latched off for that boot. The power-domain lock serializes
 CMU observations with power transitions. Governor polling doesn't itself extend
 runtime autosuspend. No full system suspend is implied.
 
+With DVFS enabled, a GPU probe that runs before the ACPM provider binds is
+retried by the driver core. No firmware frequency query is sent while waiting.
+The standard A51 kernel uses the driver's normal deferred-probe timeout
+(10 seconds by default with modules enabled, after the late initcall). If the
+provider is still missing at timeout, or explicitly disabled in the DT, Panfrost
+continues with the boot clock and no devfreq device. Do not disable the timeout
+with `deferred_probe_timeout=-1` when testing a missing provider.
+
 ## Build and boot
 
 1. Build normally first without opting in. Confirm the same working Panfrost
@@ -54,13 +62,22 @@ runtime autosuspend. No full system suspend is implied.
    ```sh
    uname -r
    cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs
-   sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout'
+   sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout|deferred probe'
    ls -d /sys/class/devfreq/*11500000.gpu*
    ```
-   If the opt-in prints `Y` but there is no GPU devfreq node and dmesg says
-   `G3D DVFS unavailable` (or no board OPP), stop there. That means the
-   safety check refused transitions, not that the frequency scaled. Check
-   that the accelerated desktop still works; provide dmesg for follow-up.
+   If the GPU starts before ACPM, there may be no devfreq device until reprobe.
+   With the standard timeout, allow 10 seconds after early boot before
+   judging a missing node, and check `/sys/kernel/debug/devices_deferred` if
+   debugfs is mounted. A pending `waiting for the G3D ACPM provider` line is
+   not the old terminal `G3D DVFS unavailable (-517)` result.
+
+   Once ACPM has bound, a `G3D ACPM DVFS verified` line and a GPU devfreq
+   device are the prerequisites for the rate tests below. If the opt-in
+   prints `Y` but there is no GPU devfreq node and dmesg says
+   `G3D DVFS unavailable` with a different error (for example, ACPM readback
+   timed out) or reports no matching board OPP, stop there. Verify that the
+   accelerated desktop works at the boot clock and provide the dmesg lines.
+   An actual firmware readback failure is distinct from probe ordering.
 
 ## Confirm real transitions
 

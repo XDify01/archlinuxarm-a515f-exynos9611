@@ -58,6 +58,22 @@ spans all SRAM. The tool checks actual input bytes, not filename alone. A
 preflight pass does not prove bootloader support, secure access, or an alive
 handshake on the target.
 
+### Check resources on the running target
+
+Copy `scripts/check-a51-chub-target.py` to the phone and run
+`sudo python3 ./check-a51-chub-target.py` under the existing A51 REV01 build.
+No new kernel or firmware files are needed. Root makes `/proc/iomem` addresses
+visible where the kernel permits them. Save the report with the exact kernel
+release. It lists Linux resource overlaps, matching DT and interrupt entries,
+cached CMGP clock counts if debugfs is already available, and available
+battery/charger telemetry. Vendor address and interrupt references are the
+`contexthub_0` node in the pinned Exynos9610 DTS below (lines 3568–3579).
+
+No CHUB DT node or matching IRQ registration is expected on the baseline.
+An empty overlap or IRQ list is not proof of secure access, power state, or
+safe ownership. The script does not mount debugfs, request clocks, access
+MMIO directly, or load firmware. It does not attempt the mailbox handshake.
+
 ## Required CHUB milestones before exposing IIO
 
 Reference: Samsung vendor mirror at `23f87fb36310eee5e8ec5e27a3a0cd089209cbb4`,

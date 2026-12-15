@@ -26,11 +26,11 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
    and `systemctl is-enabled sleep.target suspend.target` shows the existing masks.
 2. Read the driver and find each C2 path without hardcoding Linux CPU numbering:
    ```sh
-   cat /sys/devices/system/cpu/cpuidle/current_driver
    for s in /sys/devices/system/cpu/cpu*/cpuidle/state*; do
        [ "$(cat "$s/name" 2>/dev/null)" = C2 ] || continue
        printf '%s disable/usage/time/rejected: ' "$s"
        cat "$s"/{disable,usage,time,rejected} | xargs
+       cat "${s%/*}/driver/name"
    done
    ```
    Expect four C2 paths, `disable=1`, no usage (WFI should increment).
@@ -39,8 +39,8 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
    `printf '0\n' | sudo tee "$s/disable"`. Leave the system idle for one
    minute, then confirm the local terminal, networking and normal load still
    respond. Repeat the counter snapshot. Successful C2 usage/time should
-   increase without steadily increasing rejects, stalls, IRQ/timer warnings,
-   watchdog resets or peripheral regressions. If not, disable C2 before
+   increase. Record any rejects along with stalls, IRQ/timer warnings,
+   watchdog resets or peripheral regressions (see the matched-window test below). If not, disable C2 before
    changing any other variable. Inspect `dmesg` and pstore after any reset.
 4. Restore `printf '1\n' | sudo tee "$s/disable"`. Only after one core passes,
    repeat the test on the other C2 paths one at a time, then together.
@@ -52,3 +52,40 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
    residency and temperature as well as discharge; a usage counter alone
    does not establish power savings. Reboot to reset C2 to disabled or
    restore the known-good BOOT/modules if the device hangs.
+
+### Compare the reject rate in matched windows
+
+Lifetime counters are not a pass/fail threshold. A user run recorded 69,802
+successful entries, 181,777,713 µs of reported C2 residency, and 76,919 rejects
+after enabling CPU0 (~52.4% of attempts rejected). That shows successful C2
+returns, but does not establish a power saving or identify the cause of rejects.
+
+Run an **A/B/A** check with only one C2 state under test. Set the same screen,
+charger, temperature and network conditions, and let the UI settle before
+each window. Substitute the actual CPU number below. The sampler reads sysfs
+only and does not need sudo:
+
+```sh
+python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
+# Manually enable C2 only for the chosen CPU as in step 3.
+python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect enabled
+# Manually disable it again as in step 4.
+python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
+```
+
+Record the C2 reject rate per second, usage and time, alongside WFI time and
+observable responsiveness. Repeat with the same intermittent workload in all
+three windows. Higher rejects/s alone are not proof of a regression, but
+consistently high rejects alongside little C2 time, increased discharge under
+matched conditions, delayed wakeups, hangs, or new IRQ/timer warnings warrant
+disabling C2 and keeping the logs. The sysfs reads are sequential, so time
+percentages are approximate. Avoid toggling C2 or bringing CPUs online/offline
+during a window. No script here changes settings or energy policy.
+
+The pinned kernel maps PSCI `DENIED` to `-EPERM`; the idle wrapper then reduces
+any entry failure to a generic reject. The counter does not distinguish PSCI
+denials from CPU PM notifier failures, PMU access failures, or other rejected
+entries. The Linux idle loop gives the governor another chance to choose a
+state; a rejected entry is not counted as successful WFI or C2 and does not
+immediately execute WFI as a fallback. Without evidence identifying the
+failure path, do not change the PSCI arguments, vendor timings, or thresholds.

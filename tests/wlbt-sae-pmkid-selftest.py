@@ -11,8 +11,11 @@ import tempfile
 
 path = Path(sys.argv[1]) / "drivers/soc/samsung/wlbt-mlme.c"
 source = path.read_text()
-start = source.index("static int wlbt_sae_set_pmkid(")
-finish = source.index("\n}\n", start) + 3
+def extract(name):
+    start = source.index("static int " + name + "(")
+    return source[start : source.index("\n}\n", start) + 3]
+
+
 prelude = r"""
 #include <assert.h>
 #include <errno.h>
@@ -24,6 +27,8 @@ prelude = r"""
 typedef uint8_t u8;
 #define WLAN_EID_RSN 48
 #define WLAN_PMKID_LEN 16
+#define WLAN_AKM_SUITE_SAE 0x000fac08
+#define BIT(n) (1u << (n))
 struct exynos_wlbt {
 	u8 sae_assoc_ies[512];
 	size_t sae_assoc_ies_len;
@@ -34,6 +39,11 @@ static size_t result_len;
 static unsigned int get_unaligned_le16(const u8 *p)
 {
 	return p[0] | (p[1] << 8);
+}
+static uint32_t get_unaligned_be32(const u8 *p)
+{
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) |
+	       ((uint32_t)p[2] << 8) | p[3];
 }
 static void put_unaligned_le16(unsigned int v, u8 *p)
 {
@@ -77,6 +87,7 @@ int main(void)
 	const u8 group_mgmt[] = { 0, 15, 172, 6 };
 	u8 pmkid[16];
 	size_t at = sizeof(prefix), caps_end = at + 2 + sizeof(suite);
+	size_t pmkid_offset, tail_offset, pmkid_count;
 	struct exynos_wlbt w = { 0 };
 	memset(pmkid, 0x28, sizeof(pmkid));
 
@@ -87,6 +98,17 @@ int main(void)
 	memcpy(w.sae_assoc_ies + at + 2, suite, sizeof(suite));
 	memcpy(w.sae_assoc_ies + caps_end, suffix, sizeof(suffix));
 	w.sae_assoc_ies_len = caps_end + sizeof(suffix);
+	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
+			       &pmkid_offset, &tail_offset, &pmkid_count) == 0);
+	assert(!pmkid_count && pmkid_offset == tail_offset);
+	w.sae_assoc_ies[at + sizeof(suite) - 1] = 2; /* PSK, not SAE */
+	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
+			       &pmkid_offset, &tail_offset, &pmkid_count) == -EINVAL);
+	w.sae_assoc_ies[at + sizeof(suite) - 1] = 8;
+	w.sae_assoc_ies[at + sizeof(suite)] = 0; /* MFPC not set */
+	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
+			       &pmkid_offset, &tail_offset, &pmkid_count) == -EINVAL);
+	w.sae_assoc_ies[at + sizeof(suite)] = 192;
 	assert(wlbt_sae_set_pmkid(&w, pmkid) == 0);
 	assert(result_len == w.sae_assoc_ies_len + 18);
 	assert(!memcmp(result, prefix, sizeof(prefix)));
@@ -103,6 +125,9 @@ int main(void)
 	memcpy(w.sae_assoc_ies + caps_end + 18 + sizeof(group_mgmt),
 	       suffix, sizeof(suffix));
 	w.sae_assoc_ies_len = caps_end + 18 + sizeof(group_mgmt) + sizeof(suffix);
+	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, w.sae_assoc_ies[at + 1] + 2,
+			       &pmkid_offset, &tail_offset, &pmkid_count) == 0);
+	assert(pmkid_count == 1 && tail_offset == pmkid_offset + 18);
 	assert(wlbt_sae_set_pmkid(&w, pmkid) == 0);
 	assert(result_len == w.sae_assoc_ies_len);
 	assert(!memcmp(result + caps_end + 2, pmkid, sizeof(pmkid)));
@@ -131,7 +156,9 @@ int main(void)
 with tempfile.TemporaryDirectory() as path:
     cfile = Path(path) / "test.c"
     binary = Path(path) / "test"
-    cfile.write_text(prelude + source[start:finish] + test)
+    cfile.write_text(
+        prelude + extract("wlbt_rsn_layout") + extract("wlbt_sae_set_pmkid") + test
+    )
     subprocess.run(
         [os.environ.get("HOSTCC", "cc"), "-Wall", "-Wextra", "-Werror", "-o",
          str(binary), str(cfile)], check=True

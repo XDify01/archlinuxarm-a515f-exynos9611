@@ -1,5 +1,5 @@
 diff --git a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
-index be198182d..03548cb30 100644
+index be19818..03548cb 100644
 --- a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
 +++ b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
 @@ -32,6 +32,7 @@ properties:
@@ -45,7 +45,7 @@ index be198182d..03548cb30 100644
          compatible:
 diff --git a/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml b/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml
 new file mode 100644
-index 000000000..88618a967
+index 0000000..88618a9
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/iio/adc/samsung,exynos-adc-v3.yaml
 @@ -0,0 +1,57 @@
@@ -108,7 +108,7 @@ index 000000000..88618a967
 +additionalProperties: false
 diff --git a/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt b/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt
 new file mode 100644
-index 000000000..fc2716b82
+index 0000000..fc2716b
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/input/touchscreen/melfas,mss100.txt
 @@ -0,0 +1,14 @@
@@ -127,7 +127,7 @@ index 000000000..fc2716b82
 +
 +The driver does not configure this IRQ as a system wake source.
 diff --git a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml b/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
-index 364b36151..906be61a3 100644
+index 364b361..906be61 100644
 --- a/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
 +++ b/Documentation/devicetree/bindings/net/nfc/nxp,nci.yaml
 @@ -13,6 +13,7 @@ properties:
@@ -202,7 +202,7 @@ index 364b36151..906be61a3 100644
  examples:
 diff --git a/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml b/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml
 new file mode 100644
-index 000000000..e433a1da8
+index 0000000..e433a1d
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/power/supply/samsung,sm5713-charger.yaml
 @@ -0,0 +1,57 @@
@@ -264,7 +264,7 @@ index 000000000..e433a1da8
 +
 +additionalProperties: false
 diff --git a/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml b/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
-index 8f92aa917..da3ac903b 100644
+index 8f92aa9..da3ac90 100644
 --- a/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
 +++ b/Documentation/devicetree/bindings/power/supply/siliconmitus,sm5713-fuelgauge.yaml
 @@ -22,10 +22,33 @@ properties:
@@ -303,7 +303,7 @@ index 8f92aa917..da3ac903b 100644
  examples:
 diff --git a/Documentation/devicetree/bindings/usb/samsung,a51-sm5713-otg.txt b/Documentation/devicetree/bindings/usb/samsung,a51-sm5713-otg.txt
 new file mode 100644
-index 000000000..d22e5ffe2
+index 0000000..d22e5ff
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/usb/samsung,a51-sm5713-otg.txt
 @@ -0,0 +1,27 @@
@@ -335,10 +335,10 @@ index 000000000..d22e5ffe2
 +  samsung,keep-phy-active-on-host-exit: keep PHY suspend disabled until
 +    xHCI unregister completes (USB2 DRD test). Does not delay VBUS shutdown.
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d42e..b2677b14d 100644
+index 9b3e3d4..b2677b1 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-@@ -20,6 +20,32 @@
+@@ -20,6 +20,32 @@ / {
  	model = "Samsung A51 EUR OPEN REV01 based on Exynos9611";
  	compatible = "samsung,armv8", "samsung,exynos9610";
  
@@ -371,7 +371,7 @@ index 9b3e3d42e..b2677b14d 100644
  	mshc: mmc@13550000 {
  		compatible = "samsung,exynos9611-dw-mshc";
  		reg = <0x0 0x13550000 0x2000>;
-@@ -82,10 +108,10 @@
+@@ -82,10 +108,10 @@ mshc: mmc@13550000 {
  	};
  
  	/*
@@ -386,7 +386,7 @@ index 9b3e3d42e..b2677b14d 100644
  	 */
  	usb_vbus: regulator-usb-vbus {
  		compatible = "regulator-fixed";
-@@ -146,7 +172,10 @@
+@@ -146,7 +172,10 @@ usb_dwc3: dwc3 {
  			interrupts = <GIC_SPI 186 IRQ_TYPE_LEVEL_HIGH>;
  			phys = <&usb_phy 0>;
  			phy-names = "usb2-phy";
@@ -398,7 +398,7 @@ index 9b3e3d42e..b2677b14d 100644
  			maximum-speed = "high-speed";
  			snps,dis-u2-freeclk-exists-quirk;
  			snps,dis_enblslpm_quirk;
-@@ -195,6 +224,12 @@
+@@ -195,6 +224,12 @@ memory@80000000 {
  		      <0x9 0x00000000 0x80000000>;
  	};
  
@@ -411,7 +411,7 @@ index 9b3e3d42e..b2677b14d 100644
  	gpio-keys {
  		compatible = "gpio-keys";
  		label = "a51-keys";
-@@ -223,6 +258,24 @@
+@@ -223,6 +258,24 @@ power {
  		};
  	};
  
@@ -436,7 +436,7 @@ index 9b3e3d42e..b2677b14d 100644
  	/*
  	 * Reservation structure follows MAINLINE/arch/arm64/boot/dts/exynos/
  	 * exynos9810-starlte.dts:68-82. The range is from
-@@ -234,6 +287,26 @@
+@@ -234,6 +287,26 @@ reserved-memory {
  		#size-cells = <1>;
  		ranges;
  
@@ -463,7 +463,7 @@ index 9b3e3d42e..b2677b14d 100644
  		/*
  		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
  		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.
-@@ -277,7 +350,7 @@
+@@ -277,7 +350,7 @@ wifibt_mem: wifibt@c9000000 {
  		cma_reserved: linux,cma {
  			compatible = "shared-dma-pool";
  			reusable;
@@ -472,7 +472,7 @@ index 9b3e3d42e..b2677b14d 100644
  			/* 2 GiB window starting at 0x80000000 (address cells 2, size 1) */
  			alloc-ranges = <0x0 0x80000000 0x80000000>;
  			linux,cma-default;
-@@ -412,6 +485,31 @@
+@@ -412,6 +485,31 @@ ufs_phy: ufs-phy@13524000 {
   */
  &i2c_0 {
  	status = "okay";
@@ -504,7 +504,7 @@ index 9b3e3d42e..b2677b14d 100644
  };
  
  /*
-@@ -437,6 +535,7 @@
+@@ -437,6 +535,7 @@ &i2c_4 {
  	touchscreen@48 {
  		compatible = "melfas,mss100";
  		reg = <0x48>;
@@ -512,7 +512,7 @@ index 9b3e3d42e..b2677b14d 100644
  		pinctrl-names = "default";
  		pinctrl-0 = <&attn_irq>;
  		vdd-supply = <&tsp_ldo_en>;
-@@ -444,6 +543,13 @@
+@@ -444,6 +543,13 @@ touchscreen@48 {
  };
  
  &pinctrl_alive {
@@ -526,7 +526,7 @@ index 9b3e3d42e..b2677b14d 100644
  	attn_irq: attn-irq-pins {
  		samsung,pins = "gpa0-0";
  		samsung,pin-function = <0xf>;
-@@ -478,18 +584,51 @@
+@@ -478,18 +584,51 @@ &i2c_6 {
  
  /*
   * SM5713 fuel gauge (I2C address 0x71).  The chip also provides the charger
@@ -580,7 +580,7 @@ index 9b3e3d42e..b2677b14d 100644
  	};
  
  	muic: muic@25 {
-@@ -754,3 +893,112 @@
+@@ -754,3 +893,112 @@ &cpuclk {
  &cpuclk0 {
  	samsung,rail-floor-uv = <650000>;
  };
@@ -694,7 +694,7 @@ index 9b3e3d42e..b2677b14d 100644
 +	samsung,acpm-dvfs = <&acpm_dvfs>;
 +};
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-index b8cbd8cee..8efc479fe 100644
+index b8cbd8c..8efc479 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 @@ -126,7 +126,7 @@ acpm_dvfs: dvfs {
@@ -841,7 +841,7 @@ index b8cbd8cee..8efc479fe 100644
  			#gpio-cells = <2>;
  		};
 diff --git a/drivers/clk/samsung/clk-exynos9610.c b/drivers/clk/samsung/clk-exynos9610.c
-index 00e6396a4..490df4b1f 100644
+index 00e6396..490df4b 100644
 --- a/drivers/clk/samsung/clk-exynos9610.c
 +++ b/drivers/clk/samsung/clk-exynos9610.c
 @@ -95,6 +95,7 @@
@@ -879,7 +879,7 @@ index 00e6396a4..490df4b1f 100644
  						CLK_CMGP_GOUT_CMU_PCLK,
  						"gout_cmgp_cmu_pclk",
 diff --git a/drivers/cpuidle/Kconfig.arm b/drivers/cpuidle/Kconfig.arm
-index a1ee475d1..c30098823 100644
+index a1ee475..c300988 100644
 --- a/drivers/cpuidle/Kconfig.arm
 +++ b/drivers/cpuidle/Kconfig.arm
 @@ -14,6 +14,16 @@ config ARM_CPUIDLE
@@ -900,7 +900,7 @@ index a1ee475d1..c30098823 100644
  	bool "PSCI CPU idle Driver"
  	depends on ARM_PSCI_FW
 diff --git a/drivers/cpuidle/Makefile b/drivers/cpuidle/Makefile
-index 1de9e92c5..54f5499ca 100644
+index 1de9e92..54f5499 100644
 --- a/drivers/cpuidle/Makefile
 +++ b/drivers/cpuidle/Makefile
 @@ -25,6 +25,7 @@ obj-$(CONFIG_ARM_U8500_CPUIDLE)         += cpuidle-ux500.o
@@ -913,7 +913,7 @@ index 1de9e92c5..54f5499ca 100644
  obj-$(CONFIG_ARM_TEGRA_CPUIDLE)		+= cpuidle-tegra.o
 diff --git a/drivers/cpuidle/cpuidle-exynos9611.c b/drivers/cpuidle/cpuidle-exynos9611.c
 new file mode 100644
-index 000000000..3175ea775
+index 0000000..3175ea7
 --- /dev/null
 +++ b/drivers/cpuidle/cpuidle-exynos9611.c
 @@ -0,0 +1,125 @@
@@ -1043,7 +1043,7 @@ index 000000000..3175ea775
 +}
 +device_initcall(a51_cpuidle_init);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index 6aef2baf5..db7ebe7f1 100644
+index 6aef2ba..db7ebe7 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
 @@ -274,6 +274,28 @@ static int acpm_get_rx(struct acpm_chan *achan, const struct acpm_xfer *xfer)
@@ -1099,7 +1099,7 @@ index 6aef2baf5..db7ebe7f1 100644
  
  	/*
 diff --git a/drivers/gpu/drm/exynos9610/exynos9610_dpu.c b/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
-index 59c5459b2..614bdccaa 100644
+index 59c5459..614bdcc 100644
 --- a/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
 +++ b/drivers/gpu/drm/exynos9610/exynos9610_dpu.c
 @@ -251,8 +251,9 @@ static void exynos9610_dpu_commit(struct exynos9610_dpu *dpu)
@@ -1115,7 +1115,7 @@ index 59c5459b2..614bdccaa 100644
  
  	writel(DECON_WIN_XY(0, 0),
 diff --git a/drivers/gpu/drm/exynos9610/exynos9610_dsim.c b/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
-index fc0a6ca4b..9625eaa9b 100644
+index fc0a6ca..9625eaa 100644
 --- a/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
 +++ b/drivers/gpu/drm/exynos9610/exynos9610_dsim.c
 @@ -20,8 +20,10 @@
@@ -1539,7 +1539,7 @@ index fc0a6ca4b..9625eaa9b 100644
  	dsim->base = devm_platform_ioremap_resource(pdev, 0);
  	if (IS_ERR(dsim->base))
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index e3d083c43..300e9b913 100644
+index e3d083c..300e9b9 100644
 --- a/drivers/gpu/drm/panel/Kconfig
 +++ b/drivers/gpu/drm/panel/Kconfig
 @@ -793,6 +793,15 @@ config DRM_PANEL_SAMSUNG_EA8076
@@ -1559,7 +1559,7 @@ index e3d083c43..300e9b913 100644
  	tristate "Samsung S6D16D0 DSI video mode panel"
  	depends on OF
 diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
-index 9ac1a9670..963c298ab 100644
+index 9ac1a96..963c298 100644
 --- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
 +++ b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
 @@ -1,16 +1,15 @@
@@ -2314,7 +2314,7 @@ index 9ac1a9670..963c298ab 100644
  		.name = "panel-samsung-ea8076",
  		.of_match_table = ea8076_of_match,
 diff --git a/drivers/gpu/drm/panfrost/panfrost_devfreq.c b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
-index 5d0dce103..3fcffb823 100644
+index 5d0dce1..7f67e2b 100644
 --- a/drivers/gpu/drm/panfrost/panfrost_devfreq.c
 +++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.c
 @@ -5,8 +5,11 @@
@@ -2461,7 +2461,7 @@ index 5d0dce103..3fcffb823 100644
  
  	if (pfdev->comp->num_supplies > 1) {
  		/*
-@@ -138,10 +215,18 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+@@ -138,10 +215,21 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
  	if (ret)
  		return ret;
  
@@ -2472,6 +2472,9 @@ index 5d0dce103..3fcffb823 100644
 +	if (g3d) {
 +		ret = exynos9610_g3d_dvfs_init(dev, &pfdevfreq->g3d_dvfs,
 +					     &cur_freq);
++		if (ret == -EPROBE_DEFER)
++			return dev_err_probe(dev, ret,
++					     "waiting for the G3D ACPM provider\n");
 +		if (ret) {
 +			if (ret != -EOPNOTSUPP)
 +				dev_warn(dev, "G3D DVFS unavailable (%d); keeping boot clock\n",
@@ -2484,7 +2487,7 @@ index 5d0dce103..3fcffb823 100644
  			if (ret != -EPROBE_DEFER)
  				DRM_DEV_ERROR(dev, "Couldn't set OPP regulators\n");
  			return ret;
-@@ -151,23 +236,36 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+@@ -151,23 +239,36 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
  	ret = devm_pm_opp_of_add_table(dev);
  	if (ret) {
  		/* Optional, continue without devfreq */
@@ -2528,7 +2531,7 @@ index 5d0dce103..3fcffb823 100644
  
  	/*
  	 * We could wait until panfrost_devfreq_target() to set this value, but
-@@ -181,7 +279,7 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+@@ -181,7 +282,7 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
  	 * Set the recommend OPP this will enable and configure the regulator
  	 * if any and will avoid a switch off by regulator_late_cleanup()
  	 */
@@ -2537,7 +2540,7 @@ index 5d0dce103..3fcffb823 100644
  	dev_pm_opp_put(opp);
  	if (ret) {
  		DRM_DEV_ERROR(dev, "Couldn't set recommended OPP\n");
-@@ -203,7 +301,7 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+@@ -203,7 +304,7 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
  	pfdevfreq->gov_data.upthreshold = 45;
  	pfdevfreq->gov_data.downdifferential = 5;
  
@@ -2546,7 +2549,7 @@ index 5d0dce103..3fcffb823 100644
  					  DEVFREQ_GOV_SIMPLE_ONDEMAND,
  					  &pfdevfreq->gov_data);
  	if (IS_ERR(devfreq)) {
-@@ -212,6 +310,13 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
+@@ -212,6 +313,13 @@ int panfrost_devfreq_init(struct panfrost_device *pfdev)
  	}
  	pfdevfreq->devfreq = devfreq;
  
@@ -2561,7 +2564,7 @@ index 5d0dce103..3fcffb823 100644
  	if (IS_ERR(cooling))
  		DRM_DEV_INFO(dev, "Failed to register cooling device\n");
 diff --git a/drivers/gpu/drm/panfrost/panfrost_devfreq.h b/drivers/gpu/drm/panfrost/panfrost_devfreq.h
-index 48dbe185f..99a79e8e6 100644
+index 48dbe18..99a79e8 100644
 --- a/drivers/gpu/drm/panfrost/panfrost_devfreq.h
 +++ b/drivers/gpu/drm/panfrost/panfrost_devfreq.h
 @@ -12,9 +12,12 @@ struct devfreq;
@@ -2578,7 +2581,7 @@ index 48dbe185f..99a79e8e6 100644
  	struct devfreq_simple_ondemand_data gov_data;
  	bool opp_of_table_added;
 diff --git a/drivers/iio/adc/exynos_adc.c b/drivers/iio/adc/exynos_adc.c
-index f24008978..5f2040151 100644
+index f240089..5f20401 100644
 --- a/drivers/iio/adc/exynos_adc.c
 +++ b/drivers/iio/adc/exynos_adc.c
 @@ -16,6 +16,7 @@
@@ -2826,7 +2829,7 @@ index f24008978..5f2040151 100644
  	if (ret)
  		return ret;
 diff --git a/drivers/input/touchscreen/melfas_mss100.c b/drivers/input/touchscreen/melfas_mss100.c
-index 88ed1b24e..ae9e12e25 100644
+index 88ed1b2..ae9e12e 100644
 --- a/drivers/input/touchscreen/melfas_mss100.c
 +++ b/drivers/input/touchscreen/melfas_mss100.c
 @@ -9,18 +9,20 @@
@@ -3385,7 +3388,7 @@ index 88ed1b24e..ae9e12e25 100644
  };
  module_i2c_driver(mss100_driver);
 diff --git a/drivers/nfc/Kconfig b/drivers/nfc/Kconfig
-index 288c6f1c6..c6cc57fd8 100644
+index 288c6f1..c6cc57f 100644
 --- a/drivers/nfc/Kconfig
 +++ b/drivers/nfc/Kconfig
 @@ -60,6 +60,13 @@ config NFC_VIRTUAL_NCI
@@ -3403,7 +3406,7 @@ index 288c6f1c6..c6cc57fd8 100644
  source "drivers/nfc/pn544/Kconfig"
  source "drivers/nfc/pn533/Kconfig"
 diff --git a/drivers/nfc/Makefile b/drivers/nfc/Makefile
-index 7b1bfde1d..952dea291 100644
+index 7b1bfde..952dea2 100644
 --- a/drivers/nfc/Makefile
 +++ b/drivers/nfc/Makefile
 @@ -15,6 +15,7 @@ obj-$(CONFIG_NFC_TRF7970A)	+= trf7970a.o
@@ -3416,7 +3419,7 @@ index 7b1bfde1d..952dea291 100644
  obj-$(CONFIG_NFC_VIRTUAL_NCI)	+= virtual_ncidev.o
 diff --git a/drivers/nfc/nxp-nci-a51.c b/drivers/nfc/nxp-nci-a51.c
 new file mode 100644
-index 000000000..dddc0ff56
+index 0000000..dddc0ff
 --- /dev/null
 +++ b/drivers/nfc/nxp-nci-a51.c
 @@ -0,0 +1,360 @@
@@ -3781,7 +3784,7 @@ index 000000000..dddc0ff56
 +MODULE_DESCRIPTION("Samsung Galaxy A51 NXP NCI I2C transport");
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
-index 62b666be9..42d274b12 100644
+index 62b666b..42d274b 100644
 --- a/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
 +++ b/drivers/pinctrl/samsung/pinctrl-exynos-arm64.c
 @@ -973,7 +973,9 @@ static const struct samsung_pin_bank_data exynos9610_pin_banks0[] __initconst =
@@ -3796,7 +3799,7 @@ index 62b666be9..42d274b12 100644
  	},
  	{
 diff --git a/drivers/pinctrl/samsung/pinctrl-exynos.c b/drivers/pinctrl/samsung/pinctrl-exynos.c
-index ec3dc1f0c..c9c7d98b5 100644
+index ec3dc1f..c9c7d98 100644
 --- a/drivers/pinctrl/samsung/pinctrl-exynos.c
 +++ b/drivers/pinctrl/samsung/pinctrl-exynos.c
 @@ -821,6 +821,31 @@ __init int exynos_eint_wkup_init(struct samsung_pinctrl_drv_data *d)
@@ -3832,7 +3835,7 @@ index ec3dc1f0c..c9c7d98b5 100644
  					      GFP_KERNEL);
  		if (!bank->irq_chip)
 diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index c703cc43c..7dca3debb 100644
+index c703cc43..7dca3de 100644
 --- a/drivers/power/supply/Kconfig
 +++ b/drivers/power/supply/Kconfig
 @@ -283,7 +283,7 @@ config MUIC_SM5713
@@ -3864,7 +3867,7 @@ index c703cc43c..7dca3debb 100644
  	help
  	  Say Y to enable the fuel gauge found in the Silicon Mitus SM5713,
 diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index 9102c5422..636a8eb04 100644
+index 9102c54..636a8eb 100644
 --- a/drivers/power/supply/Makefile
 +++ b/drivers/power/supply/Makefile
 @@ -49,6 +49,7 @@ obj-$(CONFIG_BATTERY_SBS)	+= sbs-battery.o
@@ -3877,7 +3880,7 @@ index 9102c5422..636a8eb04 100644
  obj-$(CONFIG_BATTERY_BQ27XXX)	+= bq27xxx_battery.o
 diff --git a/drivers/power/supply/sm5713-a51-afc.h b/drivers/power/supply/sm5713-a51-afc.h
 new file mode 100644
-index 000000000..623b7cdce
+index 0000000..623b7cd
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-afc.h
 @@ -0,0 +1,583 @@
@@ -4466,7 +4469,7 @@ index 000000000..623b7cdce
 +EXPORT_SYMBOL_GPL(sm5713_a51_muic_afc_end);
 diff --git a/drivers/power/supply/sm5713-a51-auto.h b/drivers/power/supply/sm5713-a51-auto.h
 new file mode 100644
-index 000000000..71a19072f
+index 0000000..71a1907
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-auto.h
 @@ -0,0 +1,118 @@
@@ -4590,7 +4593,7 @@ index 000000000..71a19072f
 +}
 diff --git a/drivers/power/supply/sm5713-a51-diag.h b/drivers/power/supply/sm5713-a51-diag.h
 new file mode 100644
-index 000000000..b9d63a4fe
+index 0000000..b9d63a4
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-diag.h
 @@ -0,0 +1,145 @@
@@ -4741,7 +4744,7 @@ index 000000000..b9d63a4fe
 +static DEVICE_ATTR_RW(vbus_probe);
 diff --git a/drivers/power/supply/sm5713-a51-otg.c b/drivers/power/supply/sm5713-a51-otg.c
 new file mode 100644
-index 000000000..b3df94f94
+index 0000000..b3df94f
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-otg.c
 @@ -0,0 +1,1015 @@
@@ -5762,7 +5765,7 @@ index 000000000..b3df94f94
 +MODULE_LICENSE("GPL");
 diff --git a/drivers/power/supply/sm5713-a51-otg.h b/drivers/power/supply/sm5713-a51-otg.h
 new file mode 100644
-index 000000000..bc22eeb5f
+index 0000000..bc22eeb
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-otg.h
 @@ -0,0 +1,58 @@
@@ -5826,7 +5829,7 @@ index 000000000..bc22eeb5f
 +#endif
 diff --git a/drivers/power/supply/sm5713-a51-pd-policy.h b/drivers/power/supply/sm5713-a51-pd-policy.h
 new file mode 100644
-index 000000000..05776275a
+index 0000000..0577627
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-pd-policy.h
 @@ -0,0 +1,47 @@
@@ -5879,7 +5882,7 @@ index 000000000..05776275a
 +#endif
 diff --git a/drivers/power/supply/sm5713-a51-pd.h b/drivers/power/supply/sm5713-a51-pd.h
 new file mode 100644
-index 000000000..9d5aac171
+index 0000000..9d5aac1
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-pd.h
 @@ -0,0 +1,1919 @@
@@ -7804,7 +7807,7 @@ index 000000000..9d5aac171
 +}
 diff --git a/drivers/power/supply/sm5713-a51-vbus-diag.h b/drivers/power/supply/sm5713-a51-vbus-diag.h
 new file mode 100644
-index 000000000..033276e8a
+index 0000000..033276e
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-a51-vbus-diag.h
 @@ -0,0 +1,387 @@
@@ -8197,7 +8200,7 @@ index 000000000..033276e8a
 +EXPORT_SYMBOL_GPL(sm5713_a51_muic_fastcharge_end);
 diff --git a/drivers/power/supply/sm5713-thermistor.h b/drivers/power/supply/sm5713-thermistor.h
 new file mode 100644
-index 000000000..749e9ff19
+index 0000000..749e9ff
 --- /dev/null
 +++ b/drivers/power/supply/sm5713-thermistor.h
 @@ -0,0 +1,93 @@
@@ -8295,7 +8298,7 @@ index 000000000..749e9ff19
 +}
 +#endif
 diff --git a/drivers/power/supply/sm5713_charger.c b/drivers/power/supply/sm5713_charger.c
-index 59c4fb629..b25023e19 100644
+index 59c4fb6..b25023e 100644
 --- a/drivers/power/supply/sm5713_charger.c
 +++ b/drivers/power/supply/sm5713_charger.c
 @@ -22,6 +22,9 @@
@@ -9895,7 +9898,7 @@ index 59c4fb629..b25023e19 100644
  };
  module_i2c_driver(sm5713_chg_driver);
 diff --git a/drivers/power/supply/sm5713_fuelgauge.c b/drivers/power/supply/sm5713_fuelgauge.c
-index 80f3ee835..dd18303f1 100644
+index 80f3ee8..dd18303 100644
 --- a/drivers/power/supply/sm5713_fuelgauge.c
 +++ b/drivers/power/supply/sm5713_fuelgauge.c
 @@ -14,12 +14,15 @@
@@ -10247,7 +10250,7 @@ index 80f3ee835..dd18303f1 100644
  	.probe		= sm5713_fg_probe,
  	.id_table	= sm5713_fg_i2c_id,
 diff --git a/drivers/power/supply/sm5713_muic.c b/drivers/power/supply/sm5713_muic.c
-index 235c9ee95..46d891f47 100644
+index 235c9ee..46d891f 100644
 --- a/drivers/power/supply/sm5713_muic.c
 +++ b/drivers/power/supply/sm5713_muic.c
 @@ -15,14 +15,18 @@
@@ -10575,7 +10578,7 @@ index 235c9ee95..46d891f47 100644
  }
  
 diff --git a/drivers/regulator/s2mpu09-regulator.c b/drivers/regulator/s2mpu09-regulator.c
-index 3e8e11522..db2d95bf1 100644
+index 3e8e115..db2d95b 100644
 --- a/drivers/regulator/s2mpu09-regulator.c
 +++ b/drivers/regulator/s2mpu09-regulator.c
 @@ -159,6 +159,7 @@ static const struct s2mpu09_rail_info {
@@ -10587,7 +10590,7 @@ index 3e8e11522..db2d95bf1 100644
  
  static const struct s2mpu09_rail_info *s2mpu09_rail_match(const char *name)
 diff --git a/drivers/soc/samsung/Kconfig b/drivers/soc/samsung/Kconfig
-index 3bf12b456..e7693e2e9 100644
+index 3bf12b4..e7693e2 100644
 --- a/drivers/soc/samsung/Kconfig
 +++ b/drivers/soc/samsung/Kconfig
 @@ -105,6 +105,16 @@ config EXYNOS9610_G3D_PD
@@ -10608,10 +10611,10 @@ index 3bf12b456..e7693e2e9 100644
  	tristate "Exynos 9610 SCSC/WLBT Wi-Fi transport"
  	depends on ARCH_EXYNOS || COMPILE_TEST
 diff --git a/drivers/soc/samsung/exynos9610-g3d-pd.c b/drivers/soc/samsung/exynos9610-g3d-pd.c
-index dc16ebccf..4be93dbf4 100644
+index dc16ebc..3c9f338 100644
 --- a/drivers/soc/samsung/exynos9610-g3d-pd.c
 +++ b/drivers/soc/samsung/exynos9610-g3d-pd.c
-@@ -27,9 +27,15 @@
+@@ -27,9 +27,16 @@
   */
  
  #include <linux/arm-smccc.h>
@@ -10619,6 +10622,7 @@ index dc16ebccf..4be93dbf4 100644
 +#include <linux/cleanup.h>
  #include <linux/debugfs.h>
  #include <linux/delay.h>
++#include <linux/device/driver.h>
 +#include <linux/firmware/samsung/exynos-acpm-protocol.h>
  #include <linux/io.h>
 +#include <linux/iopoll.h>
@@ -10627,7 +10631,7 @@ index dc16ebccf..4be93dbf4 100644
  #include <linux/module.h>
  #include <linux/moduleparam.h>
  #include <linux/mutex.h>
-@@ -38,6 +44,7 @@
+@@ -38,6 +45,7 @@
  #include <linux/pm_domain.h>
  #include <linux/seq_file.h>
  #include <linux/slab.h>
@@ -10635,7 +10639,7 @@ index dc16ebccf..4be93dbf4 100644
  #include <linux/uaccess.h>
  
  /* PMU registers used by the G3D sequence. */
-@@ -55,6 +62,15 @@
+@@ -55,6 +63,15 @@
  /* CMU_G3D registers. */
  #define CMU_G3D_QCH_G3D		0x301c
  #define CMU_G3D_PLL_CON0	0x0120
@@ -10651,7 +10655,7 @@ index dc16ebccf..4be93dbf4 100644
  
  #define G3D_ON_MASK		0xfu
  #define G3D_OFF_QCH		0x2u
-@@ -279,6 +295,212 @@ static int g3d_pd_power_off(struct generic_pm_domain *genpd)
+@@ -279,6 +296,224 @@ static int g3d_pd_power_off(struct generic_pm_domain *genpd)
  	return ret;
  }
  
@@ -10753,9 +10757,21 @@ index dc16ebccf..4be93dbf4 100644
 +	    !of_device_is_compatible(acpm_np, "samsung,exynos9611-acpm-ipc"))
 +		return -EINVAL;
 +
++	if (!of_device_is_available(dvfs_np) || !of_device_is_available(acpm_np))
++		return -ENODEV;
++
 +	acpm = devm_acpm_get_by_node(dev, acpm_np);
-+	if (IS_ERR(acpm))
-+		return PTR_ERR(acpm);
++	if (IS_ERR(acpm)) {
++		ret = PTR_ERR(acpm);
++		/*
++		 * ACPM can bind after the GPU's first probe. Wait through
++		 * driver-core retries, but let Panfrost keep the boot clock
++		 * if the deferred-probe window ends without a provider.
++		 */
++		if (ret == -EPROBE_DEFER)
++			return driver_deferred_probe_check_state(dev);
++		return ret;
++	}
 +
 +	/*
 +	 * The vendor ACPM path sets both frequency and BUCK5 voltage using
@@ -10864,7 +10880,7 @@ index dc16ebccf..4be93dbf4 100644
  static int g3d_dump_show(struct seq_file *s, void *unused)
  {
  	static const struct {
-@@ -314,7 +536,9 @@ static int g3d_dump_show(struct seq_file *s, void *unused)
+@@ -314,7 +549,9 @@ static int g3d_dump_show(struct seq_file *s, void *unused)
  		u32 pll = readl_relaxed(cmu_g3d + CMU_G3D_PLL_CON0);
  
  		seq_printf(s, "cmu  PLL_CON0           0x0120 = 0x%08x (lock=%u enable=%u)\n",
@@ -10876,7 +10892,7 @@ index dc16ebccf..4be93dbf4 100644
  			   readl_relaxed(cmu_g3d + CMU_G3D_QCH_G3D));
  	} else {
 diff --git a/drivers/soc/samsung/exynos9610-wlbt.h b/drivers/soc/samsung/exynos9610-wlbt.h
-index b86389344..e41e16012 100644
+index b863893..824caf6 100644
 --- a/drivers/soc/samsung/exynos9610-wlbt.h
 +++ b/drivers/soc/samsung/exynos9610-wlbt.h
 @@ -64,6 +64,7 @@
@@ -10887,7 +10903,7 @@ index b86389344..e41e16012 100644
  #include <linux/slab.h>
  
  /* PMU (0x11860000) - WLBT power and reset control, Exynos 9610 UM 9.6.6. */
-@@ -450,7 +451,23 @@ struct wlbt_hip4_q {
+@@ -450,11 +451,36 @@ struct wlbt_hip4_q {
  
  /* FAPI signals name this side as the sender (mlme.c:3545). */
  #define FAPI_SENDER_PID			0xc001
@@ -10911,7 +10927,20 @@ index b86389344..e41e16012 100644
  #define FAPI_MLME_ADD_INFO_ELEMENTS_REQ	0x2004
  /* The peer reads the elements named this way as the link's own description. */
  #define FAPI_PURPOSE_ASSOCIATION_REQUEST	0x0010
-@@ -666,6 +683,33 @@ struct wlbt_trace_rec {
+ #define FAPI_MLME_SET_IP_ADDRESS_REQ	0x2015
++#define FAPI_MLME_CONNECT_IND		0x2303
++#define FAPI_MLME_PROCEDURE_STARTED_IND	0x230a
++#define FAPI_PROCEDURE_CONNECTION	0x0001
++#define FAPI_CONNECT_AUTH_TIMEOUT	0x8010
++#define FAPI_CONNECT_AUTH_NO_ACK	0x8013
++#define FAPI_CONNECT_AUTH_TX_FAIL	0x8015
++#define WLBT_ASSOC_IE_MAX		1024
++#define WLBT_EAPOL_TRACE_SLOTS		16
++
+ #define FAPI_MLME_CONNECT_REQ		0x200b
+ #define FAPI_MLME_DISCONNECT_REQ	0x200e
+ #define FAPI_MLME_DEL_VIF_REQ		0x2008
+@@ -666,6 +692,33 @@ struct wlbt_trace_rec {
  
  /* An SAE authentication frame is a header plus a curve point and a token. */
  #define WLBT_SAE_FRAME			512
@@ -10945,7 +10974,7 @@ index b86389344..e41e16012 100644
  
  struct exynos_wlbt {
  	struct device *dev;
-@@ -791,9 +835,10 @@ struct exynos_wlbt {
+@@ -791,9 +844,10 @@ struct exynos_wlbt {
  	/* An authentication frame the peer handed up for SAE, copied out of the
  	 * drain (which runs with interrupts off) for the work item that can sleep.
  	 */
@@ -10959,7 +10988,7 @@ index b86389344..e41e16012 100644
  
  	/*
  	 * Scan results the peer reports arrive in the drain, in interrupt
-@@ -803,46 +848,62 @@ struct exynos_wlbt {
+@@ -803,46 +857,62 @@ struct exynos_wlbt {
  	 */
  	struct work_struct scan_rep_work;
  	spinlock_t scan_rep_lock;
@@ -11050,7 +11079,7 @@ index b86389344..e41e16012 100644
  	unsigned int n_sae_ind;
  	unsigned int n_mgmt_rx;
  	/* The peer logs what its own state machine does, and those events say why
-@@ -853,9 +914,7 @@ struct exynos_wlbt {
+@@ -853,11 +923,18 @@ struct exynos_wlbt {
  		u16 vif;
  	} fw_events[32];
  	unsigned int n_fw_event;
@@ -11059,8 +11088,19 @@ index b86389344..e41e16012 100644
 -	u16 unsync_index;		/* the interface the pre-association frames use */
  	unsigned int sae_chain;
  	bool vif_created;		/* MLME_ADD_VIF was accepted */
++	bool connect_sae;		/* selected AKM, including cached SAE */
++	/* The drain owns the firmware association IEs until peer_work copies
++	 * them under hip4_lock. They may include PMKIDs: never log the bytes.
++	 */
++	u8 *assoc_req_ies;
++	u8 *assoc_resp_ies;
++	size_t assoc_req_ies_len;
++	size_t assoc_resp_ies_len;
++	atomic_t eapol_trace_tags[WLBT_EAPOL_TRACE_SLOTS];
  	bool connect_reported;		/* the peer answered the join */
-@@ -880,7 +939,7 @@ struct exynos_wlbt {
+ 	u16 connect_status;		/* FAPI_RESULTCODE from MLME_CONNECT_IND */
+ 	/* Indications that need a reply, raised by the drain and answered by
+@@ -880,7 +957,7 @@ struct exynos_wlbt {
  	 * queue bits are always 0 for a management frame.  Counting by one made
  	 * every frame claim a different queue in turn.
  	 */
@@ -11069,7 +11109,7 @@ index b86389344..e41e16012 100644
  	bool peer_connect_cfm;		/* the peer took the join request */
  	bool connect_res_sent;
  	bool peer_connect_ind;
-@@ -907,13 +966,30 @@ struct exynos_wlbt {
+@@ -907,13 +984,30 @@ struct exynos_wlbt {
  	u8 chain_probe[160];
  	u16 chain_probe_len;
  	u32 chain_probe_ref;
@@ -11105,7 +11145,7 @@ index b86389344..e41e16012 100644
  	u32 peer_rxind_geom[4];		/* sig_bufsz, dat_bufsz, len, head */
  	u32 n_rxind;
  	struct wlbt_stream log;
-@@ -981,6 +1057,8 @@ extern const u32 wlbt_rom_patch[];
+@@ -981,6 +1075,8 @@ extern const u32 wlbt_rom_patch[];
  void wlbt_boot(struct exynos_wlbt *w);
  int wlbt_build_mxconf(struct exynos_wlbt *w);
  bool wlbt_channel_passive(u16 freq);
@@ -11114,7 +11154,7 @@ index b86389344..e41e16012 100644
  void wlbt_debugfs_init(struct exynos_wlbt *w);
  int wlbt_download_mibs(struct exynos_wlbt *w);
  void wlbt_dram_bsses(struct exynos_wlbt *w, struct seq_file *s);
-@@ -994,6 +1072,13 @@ void wlbt_hip4_read_limits(struct exynos_wlbt *w);
+@@ -994,6 +1090,13 @@ void wlbt_hip4_read_limits(struct exynos_wlbt *w);
  int wlbt_hip4_send(struct exynos_wlbt *w, bool ctrl, const void *sig, size_t sig_len, const void *data, size_t data_len);
  void wlbt_hip4_state(struct exynos_wlbt *w);
  u32 wlbt_load_mib(struct exynos_wlbt *w);
@@ -11128,7 +11168,7 @@ index b86389344..e41e16012 100644
  void wlbt_mib_send_slice(struct exynos_wlbt *w, const u8 *mib, size_t len);
  int wlbt_mlme_add_scan(struct exynos_wlbt *w, u16 scan_id, struct cfg80211_scan_request *req);
  int wlbt_power_down(struct exynos_wlbt *w);
-@@ -1014,11 +1099,6 @@ extern bool info_elements;
+@@ -1014,11 +1117,6 @@ extern bool info_elements;
  extern bool install_gtk;
  extern bool load_mib;
  extern uint log_module;
@@ -11140,7 +11180,7 @@ index b86389344..e41e16012 100644
  extern bool mib_early;
  extern unsigned int mib_slice_max;
  extern bool prekey;
-@@ -1030,8 +1110,6 @@ extern bool rx_chain_probe;
+@@ -1030,8 +1128,6 @@ extern bool rx_chain_probe;
  extern bool rx_ind_off;
  extern bool rx_off;
  extern bool rx_ptr;
@@ -11149,18 +11189,19 @@ index b86389344..e41e16012 100644
  extern bool scan_log;
  extern bool sec_ie_only;
  extern bool send_pmk;
-@@ -1062,7 +1140,9 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
+@@ -1062,7 +1158,10 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
  #define FAPI_MLME_SYNCHRONISED_RES	0x2205
  #define FAPI_MLME_SYNCHRONISED_IND	0x231b
  #define FAPI_AUTHENTICATIONTYPE_SAE	0x0003
 -#define FAPI_MLME_SYNCHRONISED_SIG	14	/* vif, rssi, two words of spare */
 +#define FAPI_MLME_SYNCHRONISED_SIG	14
 +#define FAPI_MLME_SEND_FRAME_CFM		0x2110
++#define FAPI_MLME_SETKEYS_CFM		0x2118
 +#define FAPI_MLME_FRAME_TRANSMISSION_IND	0x230c
  #define WLBT_CHIPID_PHYS	0x10000000
  #define WLBT_CHIPID_REV		0x10
  #define MIB_PSID_SUPPORTED_DATA_RATES	0x07f9
-@@ -1071,8 +1151,7 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
+@@ -1071,8 +1170,7 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
  #define WLBT_SCAN_OVERLAP	1024
  #define WLBT_SCAN_SEEN		64
  #define WLBT_SCAN_IE_MAX	512
@@ -11170,7 +11211,7 @@ index b86389344..e41e16012 100644
  #define WLBT_DEBUGFS_OPS(_write)					\
  	{								\
  		.owner = THIS_MODULE,					\
-@@ -1095,17 +1174,32 @@ struct exynos_wlbt *wlbt_from_netdev(struct net_device *ndev);
+@@ -1095,17 +1193,36 @@ struct exynos_wlbt *wlbt_from_netdev(struct net_device *ndev);
  extern bool eapol_mlme;
  extern bool fourway_1x;
  extern bool fourway_offload;
@@ -11187,6 +11228,10 @@ index b86389344..e41e16012 100644
 +	return tag;
 +}
 +
++extern bool eapol_trace;
++void wlbt_eapol_rx_trace(struct exynos_wlbt *w, struct sk_buff *skb);
++void wlbt_eapol_tx_trace_status(struct exynos_wlbt *w, u16 id, u16 tag,
++			       u16 status);
  extern bool sae_support;
  extern struct ieee80211_supported_band wlbt_band_2ghz;
  extern struct ieee80211_supported_band wlbt_band_5ghz;
@@ -11207,7 +11252,7 @@ index b86389344..e41e16012 100644
  void wlbt_connect_work(struct work_struct *work);
  void wlbt_peer_gone_work(struct work_struct *work);
 diff --git a/drivers/soc/samsung/wlbt-core.c b/drivers/soc/samsung/wlbt-core.c
-index b07a56041..a2f5a4813 100644
+index b07a560..a2f5a48 100644
 --- a/drivers/soc/samsung/wlbt-core.c
 +++ b/drivers/soc/samsung/wlbt-core.c
 @@ -153,102 +153,10 @@ MODULE_PARM_DESC(wlan_start_on_boot, "Start the peer's WLAN service once the fir
@@ -11379,7 +11424,7 @@ index b07a56041..a2f5a4813 100644
  
  	mutex_lock(&w->lock);
 diff --git a/drivers/soc/samsung/wlbt-debug.c b/drivers/soc/samsung/wlbt-debug.c
-index e50b07775..7d9a4ae72 100644
+index e50b077..7d9a4ae 100644
 --- a/drivers/soc/samsung/wlbt-debug.c
 +++ b/drivers/soc/samsung/wlbt-debug.c
 @@ -149,10 +149,8 @@ int wlbt_wlan_start(struct exynos_wlbt *w)
@@ -11538,7 +11583,7 @@ index e50b07775..7d9a4ae72 100644
  }
  
 diff --git a/drivers/soc/samsung/wlbt-hip4.c b/drivers/soc/samsung/wlbt-hip4.c
-index be3ba3392..0879ecf29 100644
+index be3ba33..b25cd7e 100644
 --- a/drivers/soc/samsung/wlbt-hip4.c
 +++ b/drivers/soc/samsung/wlbt-hip4.c
 @@ -179,7 +179,8 @@ static size_t wlbt_mbulk_frame(struct exynos_wlbt *w, u32 ref, u8 *dst,
@@ -11798,7 +11843,7 @@ index be3ba3392..0879ecf29 100644
  	WRITE_ONCE(w->stall_phase, 1);
  	ret = wlbt_hip4_slot_get(w, ctrl, &ref);
  	if (ret) {
-@@ -1167,37 +1182,69 @@ static void wlbt_rx_chain(struct exynos_wlbt *w, u32 ref)
+@@ -1167,37 +1182,131 @@ static void wlbt_rx_chain(struct exynos_wlbt *w, u32 ref)
  	}
  }
  
@@ -11863,13 +11908,75 @@ index be3ba3392..0879ecf29 100644
 +	return -EPROTO;
 +}
 +
++/* The vendor carries the transmitted (re)association request in
++ * PROCEDURE_STARTED and the received response in CONNECT_IND.
++ */
++static size_t wlbt_assoc_ie_offset(const u8 *frame, size_t len, bool response,
++				   const u8 *ap, const u8 *sta)
++{
++	const struct ieee80211_mgmt *mgmt = (const void *)frame;
++	size_t off, pos;
++
++	if (len < 24 ||
++	    !ether_addr_equal(mgmt->bssid, ap) ||
++	    !ether_addr_equal(mgmt->sa, response ? ap : sta) ||
++	    !ether_addr_equal(mgmt->da, response ? sta : ap))
++		return 0;
++
++	if (response) {
++		if (ieee80211_is_assoc_resp(mgmt->frame_control))
++			off = offsetof(struct ieee80211_mgmt, u.assoc_resp.variable);
++		else if (ieee80211_is_reassoc_resp(mgmt->frame_control))
++			off = offsetof(struct ieee80211_mgmt, u.reassoc_resp.variable);
++		else
++			return 0;
++	} else {
++		if (ieee80211_is_assoc_req(mgmt->frame_control))
++			off = offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
++		else if (ieee80211_is_reassoc_req(mgmt->frame_control))
++			off = offsetof(struct ieee80211_mgmt, u.reassoc_req.variable);
++		else
++			return 0;
++	}
+ 
+-	w->mibresp_len = len;
++	if (off >= len || len - off > WLBT_ASSOC_IE_MAX)
++		return 0;
++	for (pos = off; pos < len;) {
++		if (len - pos < 2 || frame[pos + 1] > len - pos - 2)
++			return 0;
++		pos += frame[pos + 1] + 2;
++	}
++	return off;
++}
++
++static void wlbt_assoc_capture(struct exynos_wlbt *w, u32 ref, bool response)
++{
++	u8 *frame = w->sae_sync_frame;
++	u8 *ies = response ? w->assoc_resp_ies : w->assoc_req_ies;
++	size_t *ie_len = response ? &w->assoc_resp_ies_len : &w->assoc_req_ies_len;
++	size_t len, off;
++
++	lockdep_assert_held(&w->hip4_lock);
++	if (!READ_ONCE(w->connecting) || !READ_ONCE(w->connect_sae) ||
++	    !frame || !ies)
++		return;
++	if (wlbt_payload_copy(w, ref, frame, WLBT_SAE_RX_MAX, &len))
++		return;
++	off = wlbt_assoc_ie_offset(frame, len, response, w->connect_bssid,
++				    w->netdev->dev_addr);
++	if (!off)
++		return;
++	memcpy(ies, frame + off, len - off);
++	*ie_len = len - off;
++}
++
 +static void wlbt_mib_capture(struct exynos_wlbt *w, u32 ref,
 +			     const struct wlbt_fapi_hdr *hdr,
 +			     const u8 *body, size_t body_len)
 +{
 +	unsigned long flags;
- 
--	w->mibresp_len = len;
++
 +	spin_lock_irqsave(&w->mib_lock, flags);
 +	if (!w->mib_pending || le16_to_cpu(hdr->receiver_pid) != w->mib_pid)
 +		goto out;
@@ -11886,7 +11993,16 @@ index be3ba3392..0879ecf29 100644
  }
  
  static void wlbt_rx_frame(struct exynos_wlbt *w, const void *data, size_t len)
-@@ -1336,6 +1383,58 @@ static void wlbt_rx_unitdata(struct exynos_wlbt *w, const struct wlbt_mbulk *mb,
+@@ -1216,6 +1325,8 @@ static void wlbt_rx_frame(struct exynos_wlbt *w, const void *data, size_t len)
+ 	memcpy_fromio(skb_put(skb, len), data, len);
+ 	skb->protocol = eth_type_trans(skb, w->netdev);
+ 	skb->ip_summed = CHECKSUM_NONE;
++	if (skb->protocol == htons(ETH_P_PAE))
++		wlbt_eapol_rx_trace(w, skb);
+ 	if (!w->port_authorized)
+ 		dev_info(w->dev, "rx: %zu byte frame proto 0x%04x\n",
+ 			 len, ntohs(skb->protocol));
+@@ -1336,6 +1447,58 @@ static void wlbt_rx_unitdata(struct exynos_wlbt *w, const struct wlbt_mbulk *mb,
  	}
  }
  
@@ -11945,7 +12061,7 @@ index be3ba3392..0879ecf29 100644
  static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  {
  	u8 *scb = wlbt_hip4_scb(w);
-@@ -1349,7 +1448,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1349,7 +1512,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  		struct wlbt_mbulk mb;
  		void *m;
  
@@ -11954,7 +12070,7 @@ index be3ba3392..0879ecf29 100644
  			dev_warn(w->dev, "HIP4 q%u[%u]: bogus ref 0x%x\n",
  				 q, ridx, ref);
  			ridx = (ridx + 1) & (HIP4_Q_LEN - 1);
-@@ -1365,7 +1464,9 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1365,7 +1528,9 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  				 le16_to_cpu(mb.sig_bufsz), le16_to_cpu(mb.len));
  
  		if (le16_to_cpu(mb.sig_bufsz) >= HIP4_SIG_RESERVED +
@@ -11965,7 +12081,7 @@ index be3ba3392..0879ecf29 100644
  			u8 body[HIP4_SIG_DUMP] = { };
  			size_t len = le16_to_cpu(mb.sig_bufsz) -
  				     HIP4_SIG_RESERVED;
-@@ -1434,16 +1535,27 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1434,16 +1599,37 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  			}
  
  			/*
@@ -11989,15 +12105,25 @@ index be3ba3392..0879ecf29 100644
 +				u16 status = get_unaligned_le16(body + 4);
 +
 +				if (id == FAPI_MLME_FRAME_TRANSMISSION_IND ||
-+				    (id == FAPI_MLME_SEND_FRAME_CFM && status))
-+					wlbt_sae_tx_status(w, get_unaligned_le16(body + 2),
-+							   !status);
++				    id == FAPI_MLME_SEND_FRAME_CFM) {
++					u16 tag = get_unaligned_le16(body + 2);
++
++					wlbt_eapol_tx_trace_status(w, id, tag, status);
++					if (id == FAPI_MLME_FRAME_TRANSMISSION_IND || status)
++						wlbt_sae_tx_status(w, tag, !status);
++				}
 +			}
++
++			if (READ_ONCE(eapol_trace) &&
++			    le16_to_cpu(hdr.id) == FAPI_MLME_SETKEYS_CFM &&
++			    len >= sizeof(hdr) + 4 && get_unaligned_le16(body) == 1)
++				dev_info_ratelimited(w->dev, "EAPOL setkeys cfm status=%#x\n",
++						     get_unaligned_le16(body + 2));
 +
  			/*
  			 * The received-frame indication is taken apart for its
  			 * trailing word: if the peer keeps the frame rather than
-@@ -1488,7 +1600,9 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1488,7 +1674,9 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  				if (desc == 0x0001 ||
  				    desc == FAPI_DATAUNIT_IEEE802_11_FRAME ||
  				    le16_to_cpu(mb.len) >= 24) {
@@ -12008,7 +12134,7 @@ index be3ba3392..0879ecf29 100644
  
  					if (hip4_log)
  						dev_info(w->dev,
-@@ -1513,69 +1627,61 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1513,69 +1701,61 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  								 "ind: data frame %zu bytes fc %02x %02x\n",
  								 got, w->sae_frame[0],
  								 w->sae_frame[1]);
@@ -12121,7 +12247,7 @@ index be3ba3392..0879ecf29 100644
  			if (rx_chain_probe && le16_to_cpu(hdr.id) == 0x230d &&
  			    (mb.flag & MBULK_F_CHAIN)) {
  				u32 nxt = le32_to_cpu(mb.chain_next_offset);
-@@ -1620,7 +1726,17 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1620,7 +1800,17 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  			 * rather than the log: this runs with the queue lock
  			 * held and interrupts off.
  			 */
@@ -12140,7 +12266,7 @@ index be3ba3392..0879ecf29 100644
  			    len >= sizeof(hdr) + 2 &&
  			    get_unaligned_le16(body))
  				wlbt_fault_record(w, le16_to_cpu(hdr.id), body,
-@@ -1639,8 +1755,8 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1639,14 +1829,20 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  				schedule_work(&w->peer_work);
  			}
  
@@ -12151,7 +12277,21 @@ index be3ba3392..0879ecf29 100644
  
  			/* MLME_CONNECT_IND is {le16 vif, le16 result} and is the
  			 * only place the outcome of a join shows up.
-@@ -1741,6 +1857,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+ 			 */
+-			if (le16_to_cpu(hdr.id) == 0x2303 &&
+-			    len >= sizeof(hdr) + 4) {
++			if (le16_to_cpu(hdr.id) == FAPI_MLME_PROCEDURE_STARTED_IND &&
++			    len >= sizeof(hdr) + 6 && get_unaligned_le16(body) == 1 &&
++			    get_unaligned_le16(body + 2) == FAPI_PROCEDURE_CONNECTION)
++				wlbt_assoc_capture(w, ref, false);
++
++			if (le16_to_cpu(hdr.id) == FAPI_MLME_CONNECT_IND &&
++			    len >= sizeof(hdr) + 4 && get_unaligned_le16(body) == 1) {
++				wlbt_assoc_capture(w, ref, true);
+ 				w->connect_status = get_unaligned_le16(body + 2);
+ 				w->connect_reported = true;
+ 				w->peer_connect_ind = true;
+@@ -1741,6 +1937,7 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  		while (n_chain < MBULK_MAX_CHAIN && (mb.flag & MBULK_F_CHAIN)) {
  			struct wlbt_mbulk prev;
  			u32 next;
@@ -12159,7 +12299,7 @@ index be3ba3392..0879ecf29 100644
  
  			memcpy_fromio(&prev, w->dram + chain[n_chain - 1],
  				      sizeof(prev));
-@@ -1752,7 +1869,13 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
+@@ -1752,7 +1949,13 @@ static void wlbt_hip4_show(struct exynos_wlbt *w, u32 q)
  			 * that on is what makes the peer assert when it drains
  			 * the queue of returned segments.
  			 */
@@ -12175,7 +12315,7 @@ index be3ba3392..0879ecf29 100644
  			memcpy_fromio(&mb, w->dram + next, sizeof(mb));
  			chain[n_chain++] = next;
 diff --git a/drivers/soc/samsung/wlbt-mlme.c b/drivers/soc/samsung/wlbt-mlme.c
-index 3cf914100..98206aba3 100644
+index 3cf9141..380ca7a 100644
 --- a/drivers/soc/samsung/wlbt-mlme.c
 +++ b/drivers/soc/samsung/wlbt-mlme.c
 @@ -2,219 +2,143 @@
@@ -12324,9 +12464,7 @@ index 3cf914100..98206aba3 100644
 -		if (!w->sae_no_frame || !is_valid_ether_addr(w->connect_bssid) ||
 -		    !w->connect_ssid_len)
 -			return;
-+	wlbt_sae_tx_status(w, 0, false);
-+}
- 
+-
 -		w->sae_no_frame = false;
 -		auth.action = NL80211_EXTERNAL_AUTH_START;
 -		memcpy(auth.bssid, w->connect_bssid, ETH_ALEN);
@@ -12339,14 +12477,14 @@ index 3cf914100..98206aba3 100644
 -			dev_info(w->dev, "sae: the supplicant did not ask for the frame\n");
 -		return;
 -	}
++	wlbt_sae_tx_status(w, 0, false);
++}
+ 
+-	stype = (frame[0] >> 4) & 0xf;
 +/* Called with sae_mutex held from connect, disconnect or work context. */
 +static void wlbt_sae_reset(struct exynos_wlbt *w, bool abort)
 +{
 +	unsigned long flags;
- 
--	stype = (frame[0] >> 4) & 0xf;
-+	if (abort && w->sae_state == SAE_AUTH)
-+		wlbt_sae_notify(w, NL80211_EXTERNAL_AUTH_ABORT);
  
 -	if (stype == (IEEE80211_STYPE_AUTH >> 4)) {
 -		/* The access point's half of the exchange: the supplicant
@@ -12388,14 +12526,8 @@ index 3cf914100..98206aba3 100644
 -			dev_info(w->dev, "sae: confirm hash %*phN\n",
 -				 (int)min(len - 30, 32u), frame + 30);
 -		}
-+	WRITE_ONCE(w->sae_state, SAE_IDLE);
-+	w->sae_assoc_ies_len = 0;
-+	spin_lock_irqsave(&w->sae_q_lock, flags);
-+	w->sae_q_head = w->sae_q_tail;
-+	spin_unlock_irqrestore(&w->sae_q_lock, flags);
-+	cancel_delayed_work_sync(&w->sae_tx_timeout);
-+	wlbt_sae_tx_status(w, 0, false);
-+}
++	if (abort && w->sae_state == SAE_AUTH)
++		wlbt_sae_notify(w, NL80211_EXTERNAL_AUTH_ABORT);
  
 -		if (len == w->sae_last_len &&
 -		    !memcmp(frame, w->sae_last, len) &&
@@ -12420,6 +12552,20 @@ index 3cf914100..98206aba3 100644
 -		wlbt_scan_report_one(w, frame, len, w->connect_freq,
 -				     (s16)-60, GFP_KERNEL);
 -	}
++	WRITE_ONCE(w->sae_state, SAE_IDLE);
++	w->sae_assoc_ies_len = 0;
++	spin_lock_irqsave(&w->sae_q_lock, flags);
++	w->sae_q_head = w->sae_q_tail;
++	spin_unlock_irqrestore(&w->sae_q_lock, flags);
++	cancel_delayed_work_sync(&w->sae_tx_timeout);
++	wlbt_sae_tx_status(w, 0, false);
++}
+ 
+-	auth.action = NL80211_EXTERNAL_AUTH_START;
+-	memcpy(auth.bssid, frame + 10, ETH_ALEN);	/* addr2: the access point */
+-	memcpy(auth.ssid.ssid, w->connect_ssid, w->connect_ssid_len);
+-	auth.ssid.ssid_len = w->connect_ssid_len;
+-	auth.key_mgmt_suite = WLAN_AKM_SUITE_SAE;
 +void wlbt_sae_stop(struct exynos_wlbt *w)
 +{
 +	mutex_lock(&w->sae_mutex);
@@ -12429,12 +12575,7 @@ index 3cf914100..98206aba3 100644
 +	wiphy_work_cancel(w->wiphy, &w->sae_work);
 +	wiphy_unlock(w->wiphy);
 +}
- 
--	auth.action = NL80211_EXTERNAL_AUTH_START;
--	memcpy(auth.bssid, frame + 10, ETH_ALEN);	/* addr2: the access point */
--	memcpy(auth.ssid.ssid, w->connect_ssid, w->connect_ssid_len);
--	auth.ssid.ssid_len = w->connect_ssid_len;
--	auth.key_mgmt_suite = WLAN_AKM_SUITE_SAE;
++
 +static void wlbt_sae_deliver(struct exynos_wlbt *w, const u8 *frame, size_t len,
 +			     s16 sig, bool sync)
 +{
@@ -13326,20 +13467,73 @@ index 3cf914100..98206aba3 100644
  		n += 3;
  		dat[1] += 3;
  	}
-@@ -1061,7 +1190,7 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+@@ -1026,9 +1155,51 @@ static int wlbt_mlme_add_info_elements(struct exynos_wlbt *w, const u8 *ies,
+ 	return wlbt_hip4_send(w, true, sig, sizeof(sig), ies, len);
+ }
+ 
++/* Validate a SAE RSNE and locate the optional PMKID list. Return the offset after RSN
++ * capabilities and the start of the optional group-management suite.
++ */
++static int wlbt_rsn_layout(const u8 *rsn, size_t len, size_t *pmkid,
++			   size_t *tail, size_t *num_pmkids)
++{
++	size_t pos = 8, count;
++	int i;
++
++	if (len < pos || get_unaligned_le16(rsn + 2) != 1)
++		return -EINVAL;
++	for (i = 0; i < 2; i++) {
++		if (len - pos < 2)
++			return -EINVAL;
++		count = get_unaligned_le16(rsn + pos);
++		pos += 2;
++		if (!count || count > (len - pos) / 4)
++			return -EINVAL;
++		if (i == 1 && (count != 1 ||
++			       get_unaligned_be32(rsn + pos) != WLAN_AKM_SUITE_SAE))
++			return -EINVAL;
++		pos += count * 4;
++	}
++	if (len - pos < 2 || !(get_unaligned_le16(rsn + pos) & BIT(7)))
++		return -EINVAL;
++	pos += 2;
++	*pmkid = pos;
++	*num_pmkids = 0;
++	if (pos < len) {
++		if (len - pos < 2)
++			return -EINVAL;
++		count = get_unaligned_le16(rsn + pos);
++		pos += 2;
++		if (count > (len - pos) / WLAN_PMKID_LEN)
++			return -EINVAL;
++		*num_pmkids = count;
++		pos += count * WLAN_PMKID_LEN;
++	}
++	*tail = pos;
++	return len - pos == 0 || len - pos == 4 ? 0 : -EINVAL;
++}
++
+ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+ 			     const struct cfg80211_connect_params *sme,
+-			     const u8 *bssid, u16 freq)
++			     const u8 *bssid, u16 freq, bool sae_security)
+ {
+ 	u8 sig[sizeof(struct wlbt_fapi_hdr) + 24];
+ 	u8 dat[2 + IEEE80211_MAX_SSID_LEN + 512];
+@@ -1061,7 +1232,7 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
  		const u8 *ie = sme->ie;
  		size_t ie_len = sme->ie_len;
  
 -		if (sec_ie_only) {
-+		if (sec_ie_only || sme->auth_type == NL80211_AUTHTYPE_SAE) {
++		if (sec_ie_only || sae_security) {
  			const u8 *rsn = cfg80211_find_ie(WLAN_EID_RSN, ie, ie_len);
  
  			/*
-@@ -1082,56 +1211,23 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+@@ -1082,56 +1253,23 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
  			memcpy(dat + n, ie, ie_len);
  			n += ie_len;
  		}
-+		if (sme->auth_type == NL80211_AUTHTYPE_SAE) {
++		if (sae_security) {
 +			const u8 *rsnx = cfg80211_find_ie(WLAN_EID_RSNX,
 +							  sme->ie, sme->ie_len);
 +
@@ -13403,19 +13597,63 @@ index 3cf914100..98206aba3 100644
  	return wlbt_hip4_send(w, true, sig, sizeof(hdr) + 24, dat, n);
  }
  
-@@ -1152,9 +1248,10 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1146,15 +1284,53 @@ int wlbt_mlme_setkeys(struct exynos_wlbt *w, u16 key_id, u16 key_type,
+ 			     const u8 *address, u32 cipher, const u8 *key,
+ 			     size_t key_len, const u8 *seq, size_t seq_len);
+ 
++static void wlbt_sae_connect_failure(struct exynos_wlbt *w, u16 status,
++				      const u8 *req, size_t req_len,
++				      const u8 *resp, size_t resp_len)
++{
++	u16 ieee = WLAN_STATUS_UNSPECIFIED_FAILURE;
++
++	if (status == FAPI_CONNECT_AUTH_TIMEOUT ||
++	    status == FAPI_CONNECT_AUTH_NO_ACK ||
++	    status == FAPI_CONNECT_AUTH_TX_FAIL) {
++		cfg80211_connect_timeout(w->netdev, w->connect_bssid, req, req_len,
++					   GFP_KERNEL, NL80211_TIMEOUT_AUTH);
++		return;
++	}
++	if (((status & 0xff00) == 0x8100 || (status & 0xff00) == 0x8200) &&
++	    (status & 0xff))
++		ieee = status & 0xff;
++	cfg80211_connect_result(w->netdev, w->connect_bssid, req, req_len,
++				 resp, resp_len, ieee, GFP_KERNEL);
++}
++
+ void wlbt_peer_work(struct work_struct *work)
+ {
+ 	struct exynos_wlbt *w = container_of(work, struct exynos_wlbt, peer_work);
  	unsigned long flags;
- 	bool cind, cted, disc;
+-	bool cind, cted, disc;
++	bool cind, cted, disc, sae;
++	u8 *req_ies = NULL, *resp_ies = NULL;
++	size_t req_len = 0, resp_len = 0;
  	u16 status, aid, reason;
 +	int setup_ret;
  
  	spin_lock_irqsave(&w->hip4_lock, flags);
 -	cind = w->peer_connect_ind;
 +	cind = w->peer_connect_ind && w->connecting;
++	sae = READ_ONCE(w->connect_sae);
++	if (cind && sae) {
++		if (w->assoc_req_ies_len) {
++			req_ies = kmemdup(w->assoc_req_ies, w->assoc_req_ies_len,
++					   GFP_ATOMIC);
++			if (req_ies)
++				req_len = w->assoc_req_ies_len;
++		}
++		if (w->assoc_resp_ies_len) {
++			resp_ies = kmemdup(w->assoc_resp_ies, w->assoc_resp_ies_len,
++					    GFP_ATOMIC);
++			if (resp_ies)
++				resp_len = w->assoc_resp_ies_len;
++		}
++	}
  	cted = w->peer_connected_ind;
  	disc = w->peer_disconnected_ind;
  	status = w->connect_status;
-@@ -1175,14 +1272,33 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1175,14 +1351,33 @@ void wlbt_peer_work(struct work_struct *work)
  	 */
  	wlbt_trace(w, "peer_work: connect_ind %d connected_ind %d disc %d status 0x%04x",
  		   cind, cted, disc, status);
@@ -13451,7 +13689,7 @@ index 3cf914100..98206aba3 100644
  
  		if (!connect_res_late) {
  			wlbt_mlme_connect_res(w);
-@@ -1192,20 +1308,14 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1192,21 +1387,19 @@ void wlbt_peer_work(struct work_struct *work)
  
  	if (cind) {
  		if (status) {
@@ -13469,16 +13707,22 @@ index 3cf914100..98206aba3 100644
 -			w->connecting = false;
 -			cfg80211_disconnected(w->netdev, status, NULL, 0, true,
 -					      GFP_KERNEL);
+-			return;
 +			wlbt_clear_connect_pmk(w);
 +			netif_carrier_off(w->netdev);
-+			cfg80211_connect_result(w->netdev, w->connect_bssid,
-+						NULL, 0, NULL, 0,
-+						WLAN_STATUS_UNSPECIFIED_FAILURE,
-+						GFP_KERNEL);
- 			return;
++			if (sae)
++				wlbt_sae_connect_failure(w, status, req_ies, req_len,
++							 resp_ies, resp_len);
++			else
++				cfg80211_connect_result(w->netdev, w->connect_bssid,
++							 NULL, 0, NULL, 0,
++							 WLAN_STATUS_UNSPECIFIED_FAILURE,
++							 GFP_KERNEL);
++			goto out;
  		}
  
-@@ -1222,26 +1332,25 @@ void wlbt_peer_work(struct work_struct *work)
+ 		/*
+@@ -1222,26 +1415,28 @@ void wlbt_peer_work(struct work_struct *work)
  		 * the handshake never starts.
  		 */
  		w->connected = true;
@@ -13492,8 +13736,11 @@ index 3cf914100..98206aba3 100644
 +		wlbt_station_link_up(w);
 +		netif_carrier_on(w->netdev);
 +		dev_info(w->dev, "connect: connected to %pM\n", w->connect_bssid);
-+		cfg80211_connect_result(w->netdev, w->connect_bssid, NULL, 0,
-+					 NULL, 0, WLAN_STATUS_SUCCESS, GFP_KERNEL);
++		if (sae && READ_ONCE(eapol_trace))
++			dev_info(w->dev, "EAPOL SAE assoc req_ie_len=%zu resp_ie_len=%zu\n",
++				 req_len, resp_len);
++		cfg80211_connect_result(w->netdev, w->connect_bssid, req_ies, req_len,
++					 resp_ies, resp_len, WLAN_STATUS_SUCCESS, GFP_KERNEL);
  
  		wlbt_trace(w, "peer_work: setting packet filter");
 -		wlbt_mlme_set_packet_filter(w);
@@ -13515,7 +13762,7 @@ index 3cf914100..98206aba3 100644
  		wlbt_mlme_connected_res(w, aid);
  		netif_carrier_on(w->netdev);
  	}
-@@ -1258,12 +1367,11 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1258,12 +1453,11 @@ void wlbt_peer_work(struct work_struct *work)
  		 * made was refused as busy - which its log reports as the driver
  		 * failing to associate, not as a handshake that timed out.
  		 */
@@ -13533,7 +13780,17 @@ index 3cf914100..98206aba3 100644
  		w->connected = false;
  		w->connecting = false;
  		netif_carrier_off(w->netdev);
-@@ -1286,21 +1394,26 @@ void wlbt_connect_work(struct work_struct *work)
+@@ -1279,6 +1473,9 @@ void wlbt_peer_work(struct work_struct *work)
+ 						WLAN_STATUS_UNSPECIFIED_FAILURE,
+ 						GFP_KERNEL);
+ 	}
++out:
++	kfree(req_ies);
++	kfree(resp_ies);
+ }
+ 
+ void wlbt_connect_work(struct work_struct *work)
+@@ -1286,21 +1483,26 @@ void wlbt_connect_work(struct work_struct *work)
  	struct exynos_wlbt *w = container_of(to_delayed_work(work),
  					     struct exynos_wlbt, connect_work);
  
@@ -13571,7 +13828,7 @@ index 3cf914100..98206aba3 100644
  
  	if (w->connect_reported && !w->connect_status) {
  		dev_info(w->dev, "connect: associated with %pM\n",
-@@ -1322,14 +1435,30 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1322,14 +1524,41 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  			    struct cfg80211_connect_params *sme)
  {
  	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
@@ -13579,8 +13836,12 @@ index 3cf914100..98206aba3 100644
 -	if (w->peer_dead)
 -		return -EIO;
 +	const u8 *rsn = NULL;
-+	bool sae = sme->auth_type == NL80211_AUTHTYPE_SAE;
++	bool sae_auth = sme->auth_type == NL80211_AUTHTYPE_SAE;
++	bool sae_security = sme->crypto.n_akm_suites == 1 &&
++			    sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE;
  	struct cfg80211_bss *bss;
++	unsigned long flags;
++	size_t pmkid, tail, num_pmkids = 0;
  	u8 bssid[ETH_ALEN];
 -	u16 freq = 2437;
 +	u16 freq = 0;
@@ -13589,24 +13850,31 @@ index 3cf914100..98206aba3 100644
  
 +	if (READ_ONCE(w->peer_dead))
 +		return -EIO;
-+	if (sae) {
-+		if (!sae_support || !(sme->flags & CONNECT_REQ_EXTERNAL_AUTH_SUPPORT))
++	if (sae_auth && !sae_security)
++		return -EINVAL;
++	if (sae_security) {
++		if (!sae_support ||
++		    (sae_auth && !(sme->flags & CONNECT_REQ_EXTERNAL_AUTH_SUPPORT)))
 +			return -EOPNOTSUPP;
 +		if (!sme->privacy || sme->mfp != NL80211_MFP_REQUIRED ||
-+		    prekey || fourway_offload || fourway_1x ||
-+		    sme->crypto.n_akm_suites != 1 ||
-+		    sme->crypto.akm_suites[0] != WLAN_AKM_SUITE_SAE)
++		    prekey || fourway_offload || fourway_1x)
 +			return -EINVAL;
 +		rsn = cfg80211_find_ie(WLAN_EID_RSN, sme->ie, sme->ie_len);
-+		if (!rsn || rsn[1] < 2 || get_unaligned_le16(rsn + 2) != 1 ||
-+		    sme->ie_len > sizeof(w->sae_assoc_ies))
++		if (!rsn || sme->ie_len > sizeof(w->sae_assoc_ies) ||
++		    wlbt_rsn_layout(rsn, rsn[1] + 2, &pmkid, &tail, &num_pmkids))
++			return -EINVAL;
++		/* The supplicant can explicitly use open-system authentication
++		 * for a cached SAE PMK. Never substitute it for fresh SAE.
++		 */
++		if (!sae_auth && (sme->auth_type != NL80211_AUTHTYPE_OPEN_SYSTEM ||
++				  !num_pmkids))
 +			return -EINVAL;
 +	}
 +
  	/* cfg80211 can refuse a connect before this op is reached, and then the
  	 * only trace of it is the supplicant complaining that the driver failed
  	 * to associate: say whether the request arrived at all.
-@@ -1337,11 +1466,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1337,11 +1566,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  	dev_info(w->dev, "connect: request for \"%.*s\" (connected %d connecting %d)\n",
  		 (int)sme->ssid_len, sme->ssid, w->connected, w->connecting);
  
@@ -13618,7 +13886,7 @@ index 3cf914100..98206aba3 100644
  
  	if (!w->hip4_control)
  		return -EIO;
-@@ -1353,28 +1477,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1353,28 +1577,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  		return -EBUSY;
  	}
  
@@ -13647,7 +13915,7 @@ index 3cf914100..98206aba3 100644
  	if (sme->channel && sme->channel->center_freq)
  		freq = sme->channel->center_freq;
  
-@@ -1383,10 +1485,10 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1383,10 +1585,10 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  	 * not, the one the scan found is used, which is what "iw connect" and
  	 * the supplicant's first attempt rely on.
  	 */
@@ -13660,7 +13928,7 @@ index 3cf914100..98206aba3 100644
  				       sme->ssid_len, IEEE80211_BSS_TYPE_ESS,
  				       IEEE80211_PRIVACY_ANY);
  		if (!bss) {
-@@ -1400,7 +1502,43 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1400,7 +1602,43 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  		cfg80211_put_bss(wiphy, bss);
  	}
  
@@ -13691,7 +13959,7 @@ index 3cf914100..98206aba3 100644
 +	 * told what the pairwise key it is given belongs to.
 +	 */
 +	wlbt_clear_connect_pmk(w);
-+	if (sme->crypto.psk && !sae) {
++	if (sme->crypto.psk && !sae_security) {
 +		dev_info(w->dev, "connect: pairwise master key supplied\n");
 +		ret = wlbt_mlme_set_pmk(w, sme->crypto.psk, WLAN_PMK_LEN);
 +		if (ret)
@@ -13704,23 +13972,32 @@ index 3cf914100..98206aba3 100644
  
  	dev_info(w->dev, "connect: %pM freq %u auth %u ssid \"%.*s\" ies %zu\n",
  		 bssid, freq, sme->auth_type, (int)sme->ssid_len, sme->ssid,
-@@ -1441,11 +1579,28 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1441,11 +1679,36 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  
  	wlbt_trace(w, "connect: request for \"%.*s\" auth %u",
  		   (int)sme->ssid_len, sme->ssid, sme->auth_type);
+-	ret = wlbt_mlme_connect(w, sme, bssid, freq);
 +	mutex_lock(&w->sae_mutex);
 +	wlbt_sae_reset(w, false);
-+	if (sae) {
++	if (sae_auth) {
 +		w->sae_assoc_ies_len = sme->ie_len;
 +		memcpy(w->sae_assoc_ies, sme->ie, sme->ie_len);
 +		WRITE_ONCE(w->sae_state, SAE_JOIN);
 +	}
-+	if (sme->crypto.psk && !sae) {
++	if (sme->crypto.psk && !sae_security) {
 +		memcpy(w->connect_pmk, sme->crypto.psk, WLAN_PMK_LEN);
 +		w->connect_pmk_len = WLAN_PMK_LEN;
 +	}
-+	w->connecting = true;
- 	ret = wlbt_mlme_connect(w, sme, bssid, freq);
++	spin_lock_irqsave(&w->hip4_lock, flags);
++	w->assoc_req_ies_len = 0;
++	w->assoc_resp_ies_len = 0;
++	WRITE_ONCE(w->connect_sae, sae_security);
++	WRITE_ONCE(w->connecting, true);
++	spin_unlock_irqrestore(&w->hip4_lock, flags);
++	if (sae_security && READ_ONCE(eapol_trace))
++		dev_info(w->dev, "EAPOL SAE join external_auth=%d cached_pmkids=%zu\n",
++			 sae_auth, num_pmkids);
++	ret = wlbt_mlme_connect(w, sme, bssid, freq, sae_security);
 +	if (ret) {
 +		w->connecting = false;
 +		wlbt_clear_connect_pmk(w);
@@ -13734,7 +14011,7 @@ index 3cf914100..98206aba3 100644
  	schedule_delayed_work(&w->connect_work, msecs_to_jiffies(10000));
  	return 0;
  }
-@@ -1496,10 +1651,23 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1496,10 +1759,23 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
  	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
  	bool was_connected = w->connected;
  
@@ -13759,7 +14036,7 @@ index 3cf914100..98206aba3 100644
  		wlbt_mlme_disconnect(w, w->connect_bssid,
  				     reason_code ? reason_code : 3);
  		dev_info(w->dev, "disconnect: left %pM, reason %u\n",
-@@ -1510,13 +1678,13 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1510,13 +1786,13 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
  	 * The peer keeps the interface's own state across a disconnect, so drop
  	 * it here and let the next join create it again.
  	 */
@@ -13779,7 +14056,7 @@ index 3cf914100..98206aba3 100644
  
  	w->connecting = false;
  	w->connected = false;
-@@ -1760,146 +1928,191 @@ static int wlbt_cfg_set_default_key(struct wiphy *wiphy, struct net_device *ndev
+@@ -1760,146 +2036,166 @@ static int wlbt_cfg_set_default_key(struct wiphy *wiphy, struct net_device *ndev
  	return 0;
  }
  
@@ -13942,8 +14219,7 @@ index 3cf914100..98206aba3 100644
 +	u8 ies[sizeof(w->sae_assoc_ies) + 2 + WLAN_PMKID_LEN];
 +	const u8 *rsn;
 +	u8 *ie;
-+	size_t len, pos = 8, tail, count, prefix, suffix;
-+	int i;
++	size_t len, pos, tail, count, prefix, suffix;
 +
 +	rsn = cfg80211_find_ie(WLAN_EID_RSN, w->sae_assoc_ies,
 +			       w->sae_assoc_ies_len);
@@ -13953,32 +14229,9 @@ index 3cf914100..98206aba3 100644
 +	prefix = rsn - w->sae_assoc_ies;
 +	suffix = w->sae_assoc_ies_len - prefix - len;
 +	ie = ies + prefix;
-+
-+	/* Skip the version, group cipher, pairwise and AKM suite lists. */
-+	for (i = 0; i < 2; i++) {
-+		if (len < pos + 2)
-+			return -EINVAL;
-+		count = get_unaligned_le16(rsn + pos);
-+		pos += 2;
-+		if (count > (len - pos) / 4)
-+			return -EINVAL;
-+		pos += count * 4;
-+	}
-+	/* Retain RSN capabilities and any group-management cipher. */
-+	if (len < pos + 2)
-+		return -EINVAL;
-+	pos += 2;
-+	tail = pos;
-+	if (len > pos) {
-+		if (len < pos + 2)
-+			return -EINVAL;
-+		count = get_unaligned_le16(rsn + pos);
-+		tail += 2;
-+		if (count > (len - tail) / WLAN_PMKID_LEN)
-+			return -EINVAL;
-+		tail += count * WLAN_PMKID_LEN;
-+	}
-+	if (len - tail != 0 && len - tail != 4)
+ 
+-	return 0;
++	if (wlbt_rsn_layout(rsn, len, &pos, &tail, &count))
 +		return -EINVAL;
 +	if (pos + 2 + WLAN_PMKID_LEN + len - tail > 257)
 +		return -EINVAL;
@@ -13993,8 +14246,7 @@ index 3cf914100..98206aba3 100644
 +	memcpy(ie + pos, rsn + len, suffix);
 +	return wlbt_mlme_add_info_elements(w, ies, prefix + pos + suffix);
 +}
- 
--	return 0;
++
 +static int wlbt_cfg_set_pmksa(struct wiphy *wiphy, struct net_device *ndev,
 +			      struct cfg80211_pmksa *pmksa)
 +{
@@ -14089,7 +14341,7 @@ index 3cf914100..98206aba3 100644
  }
  
  /*
-@@ -1912,15 +2125,525 @@ const struct ieee80211_txrx_stypes
+@@ -1912,15 +2208,525 @@ const struct ieee80211_txrx_stypes
  wlbt_mgmt_stypes[NUM_NL80211_IFTYPES] = {
  	[NL80211_IFTYPE_STATION] = {
  		.tx = BIT(IEEE80211_STYPE_AUTH >> 4) |
@@ -14617,7 +14869,7 @@ index 3cf914100..98206aba3 100644
  	.connect = wlbt_cfg_connect,
  	.disconnect = wlbt_cfg_disconnect,
  	.add_key = wlbt_cfg_add_key,
-@@ -1930,6 +2653,7 @@ const struct cfg80211_ops wlbt_cfg80211_ops = {
+@@ -1930,6 +2736,7 @@ const struct cfg80211_ops wlbt_cfg80211_ops = {
  	.del_pmk = wlbt_cfg_del_pmk,
  	.mgmt_tx = wlbt_cfg_mgmt_tx,
  	.external_auth = wlbt_cfg_external_auth,
@@ -14626,19 +14878,104 @@ index 3cf914100..98206aba3 100644
  
  /*
 diff --git a/drivers/soc/samsung/wlbt-net.c b/drivers/soc/samsung/wlbt-net.c
-index 33a86f112..8f9661115 100644
+index 33a86f1..21ca299 100644
 --- a/drivers/soc/samsung/wlbt-net.c
 +++ b/drivers/soc/samsung/wlbt-net.c
-@@ -64,7 +64,7 @@ static int wlbt_mlme_send_eapol(struct exynos_wlbt *w, const u8 *frame,
+@@ -1,6 +1,58 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ #include "exynos9610-wlbt.h"
+ 
++/* Metadata only. No addresses, nonces, PMKIDs, key bytes or IE dumps. */
++bool eapol_trace;
++module_param(eapol_trace, bool, 0644);
++MODULE_PARM_DESC(eapol_trace, "Trace EAPOL header metadata and firmware status, without keys or payloads");
++
++static void wlbt_eapol_log(struct exynos_wlbt *w, const char *dir,
++			   const u8 *data, size_t len, bool peer_match,
++			   bool station_match, u16 tag, int result)
++{
++	bool key = len >= 7 && data[1] == 3 && get_unaligned_be16(data + 2) >= 3;
++	u16 key_info = key ? get_unaligned_be16(data + 5) : 0;
++
++	if (len < 4)
++		return;
++	dev_info_ratelimited(w->dev,
++		"EAPOL %s len=%zu v=%u type=%u body=%u desc=%u keyinfo=%#x peer=%d sta=%d tag=%u ret=%d\n",
++		dir, len, data[0], data[1], get_unaligned_be16(data + 2),
++		key ? data[4] : 0, key_info, peer_match, station_match, tag, result);
++}
++
++void wlbt_eapol_rx_trace(struct exynos_wlbt *w, struct sk_buff *skb)
++{
++	const struct ethhdr *eth;
++
++	if (!READ_ONCE(eapol_trace))
++		return;
++	eth = eth_hdr(skb);
++	wlbt_eapol_log(w, "rx/netdev", skb->data, skb->len,
++		       ether_addr_equal(eth->h_source, w->connect_bssid),
++		       ether_addr_equal(eth->h_dest, w->netdev->dev_addr), 0, 0);
++}
++
++static atomic_t *wlbt_eapol_trace_slot(struct exynos_wlbt *w, u16 tag)
++{
++	return &w->eapol_trace_tags[(tag >> 2) % WLBT_EAPOL_TRACE_SLOTS];
++}
++
++void wlbt_eapol_tx_trace_status(struct exynos_wlbt *w, u16 id, u16 tag, u16 status)
++{
++	atomic_t *slot;
++
++	if (!READ_ONCE(eapol_trace) || !tag)
++		return;
++	slot = wlbt_eapol_trace_slot(w, tag);
++	if (atomic_read(slot) != tag)
++		return;
++	dev_info_ratelimited(w->dev, "EAPOL tx fw=%#x tag=%u status=%#x\n",
++			     id, tag, status);
++	if (id == FAPI_MLME_FRAME_TRANSMISSION_IND || status)
++		atomic_cmpxchg(slot, tag, 0);
++}
++
+ static int wlbt_net_open(struct net_device *ndev)
+ {
+ 	struct exynos_wlbt *w = wlbt_from_netdev(ndev);
+@@ -62,9 +114,13 @@ static int wlbt_mlme_send_eapol(struct exynos_wlbt *w, const u8 *frame,
+ {
+ 	u8 sig[sizeof(struct wlbt_fapi_hdr) + 30] = { };
  	struct wlbt_fapi_hdr hdr = { };
++	const struct ethhdr *eth = (const void *)frame;
++	bool trace = READ_ONCE(eapol_trace);
++	u16 tag = wlbt_next_host_tag(w);
++	int ret;
  
  	put_unaligned_le16(1, sig + sizeof(hdr) + 0);		/* vif */
 -	put_unaligned_le16(w->host_tag += 4, sig + sizeof(hdr) + 2);
-+	put_unaligned_le16(wlbt_next_host_tag(w), sig + sizeof(hdr) + 2);
++	put_unaligned_le16(tag, sig + sizeof(hdr) + 2);
  	put_unaligned_le16(FAPI_DATAUNIT_IEEE802_3_FRAME, sig + sizeof(hdr) + 4);
  	put_unaligned_le16(wlbt_eapol_message_type(frame, len),
  			   sig + sizeof(hdr) + 6);
-@@ -89,7 +89,8 @@ static netdev_tx_t wlbt_net_xmit(struct sk_buff *skb, struct net_device *ndev)
+@@ -73,7 +129,18 @@ static int wlbt_mlme_send_eapol(struct exynos_wlbt *w, const u8 *frame,
+ 	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
+ 	memcpy(sig, &hdr, sizeof(hdr));
+ 
+-	return wlbt_hip4_send(w, true, sig, sizeof(sig), frame, len);
++	if (trace)
++		atomic_set(wlbt_eapol_trace_slot(w, tag), tag);
++	ret = wlbt_hip4_send(w, true, sig, sizeof(sig), frame, len);
++	if (trace) {
++		if (ret)
++			atomic_cmpxchg(wlbt_eapol_trace_slot(w, tag), tag, 0);
++		wlbt_eapol_log(w, "tx/mlme", frame + ETH_HLEN, len - ETH_HLEN,
++			       ether_addr_equal(eth->h_dest, w->connect_bssid),
++			       ether_addr_equal(eth->h_source, w->netdev->dev_addr),
++			       tag, ret);
++	}
++	return ret;
+ }
+ 
+ /*
+@@ -89,7 +156,8 @@ static netdev_tx_t wlbt_net_xmit(struct sk_buff *skb, struct net_device *ndev)
  	struct wlbt_fapi_hdr hdr = { };
  	int ret;
  
@@ -14648,7 +14985,7 @@ index 33a86f112..8f9661115 100644
  		dev_kfree_skb(skb);
  		w->n_tx_dropped++;
  		return NETDEV_TX_OK;
-@@ -143,7 +144,7 @@ static netdev_tx_t wlbt_net_xmit(struct sk_buff *skb, struct net_device *ndev)
+@@ -143,7 +211,7 @@ static netdev_tx_t wlbt_net_xmit(struct sk_buff *skb, struct net_device *ndev)
  	 * the header's vif and the first word of the body.
  	 */
  	put_unaligned_le16(1, sig + sizeof(hdr) + 0);		/* vif */
@@ -14657,7 +14994,7 @@ index 33a86f112..8f9661115 100644
  	put_unaligned_le16(FAPI_PRIORITY_CONTENTION, sig + sizeof(hdr) + 4);
  	put_unaligned_le16(1, sig + sizeof(hdr) + 6);		/* peer index */
  	put_unaligned_le16(FAPI_DATAUNIT_IEEE802_3, sig + sizeof(hdr) + 8);
-@@ -178,16 +179,44 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -178,16 +246,47 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	struct wireless_dev *wdev;
  	struct net_device *ndev;
  	struct wiphy *wiphy;
@@ -14685,7 +15022,10 @@ index 33a86f112..8f9661115 100644
 +		}
 +		w->sae_sync_frame = devm_kmalloc(w->dev, WLBT_SAE_RX_MAX, GFP_KERNEL);
 +		w->sae_rx = devm_kmalloc(w->dev, WLBT_SAE_RX_MAX, GFP_KERNEL);
-+		if (!w->sae_sync_frame || !w->sae_rx)
++		w->assoc_req_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
++		w->assoc_resp_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
++		if (!w->sae_sync_frame || !w->sae_rx ||
++		    !w->assoc_req_ies || !w->assoc_resp_ies)
 +			return -ENOMEM;
 +	}
 +	atomic_set(&w->host_tag, 0);
@@ -14703,7 +15043,7 @@ index 33a86f112..8f9661115 100644
  	wiphy->max_scan_ssids = 1;
  	/* A supplicant that attaches IEs to its scan request gets -EINVAL from
  	 * cfg80211 when this is left at zero, which looks like a driver that
-@@ -203,17 +232,7 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -203,17 +302,7 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	 */
  	wiphy->flags |= WIPHY_FLAG_CONTROL_PORT_PROTOCOL;
  
@@ -14722,7 +15062,7 @@ index 33a86f112..8f9661115 100644
  	if (sae_support)
  		wiphy->features |= NL80211_FEATURE_SAE;
  	/*
-@@ -230,6 +249,21 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -230,6 +319,21 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  				      NL80211_EXT_FEATURE_4WAY_HANDSHAKE_STA_1X);
  	wiphy->mgmt_stypes = wlbt_mgmt_stypes;
  
@@ -14744,7 +15084,7 @@ index 33a86f112..8f9661115 100644
  	ret = wiphy_register(wiphy);
  	if (ret)
  		goto err_free;
-@@ -253,37 +287,39 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -253,37 +357,39 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	 * is created outside RTNL and the add never reaches userspace in a shape
  	 * NetworkManager accepts.
  	 */
@@ -14798,7 +15138,7 @@ index 33a86f112..8f9661115 100644
  	wiphy_free(wiphy);
  	return ret;
  }
-@@ -293,16 +329,13 @@ void wlbt_unregister_wiphy(struct exynos_wlbt *w)
+@@ -293,16 +399,13 @@ void wlbt_unregister_wiphy(struct exynos_wlbt *w)
  	if (!w->wiphy)
  		return;
  
@@ -14820,7 +15160,7 @@ index 33a86f112..8f9661115 100644
  		rtnl_lock();
  		wiphy_lock(w->wiphy);
 diff --git a/drivers/usb/dwc3/host.c b/drivers/usb/dwc3/host.c
-index 3f075c576..b59a3ec8a 100644
+index 3f075c5..b59a3ec 100644
 --- a/drivers/usb/dwc3/host.c
 +++ b/drivers/usb/dwc3/host.c
 @@ -226,7 +226,13 @@ void dwc3_host_exit(struct dwc3 *dwc)
@@ -14839,7 +15179,7 @@ index 3f075c576..b59a3ec8a 100644
  	dwc->xhci = NULL;
  }
 diff --git a/include/dt-bindings/clock/samsung,exynos9610-cmu.h b/include/dt-bindings/clock/samsung,exynos9610-cmu.h
-index 5ca1e69e2..9ee90892d 100644
+index 5ca1e69..9ee9089 100644
 --- a/include/dt-bindings/clock/samsung,exynos9610-cmu.h
 +++ b/include/dt-bindings/clock/samsung,exynos9610-cmu.h
 @@ -168,7 +168,9 @@
@@ -14854,7 +15194,7 @@ index 5ca1e69e2..9ee90892d 100644
  /* CMU_FSYS */
  #define CLK_FSYS_MOUT_BUS_USER		1
 diff --git a/include/linux/firmware/samsung/exynos-acpm-protocol.h b/include/linux/firmware/samsung/exynos-acpm-protocol.h
-index 4a93402eb..57d87fa4e 100644
+index 4a93402..57d87fa 100644
 --- a/include/linux/firmware/samsung/exynos-acpm-protocol.h
 +++ b/include/linux/firmware/samsung/exynos-acpm-protocol.h
 @@ -63,6 +63,7 @@ enum acpm_front_mode {
@@ -14875,7 +15215,7 @@ index 4a93402eb..57d87fa4e 100644
  
 diff --git a/include/linux/soc/samsung/exynos9610-g3d.h b/include/linux/soc/samsung/exynos9610-g3d.h
 new file mode 100644
-index 000000000..bad77ca91
+index 0000000..bad77ca
 --- /dev/null
 +++ b/include/linux/soc/samsung/exynos9610-g3d.h
 @@ -0,0 +1,46 @@

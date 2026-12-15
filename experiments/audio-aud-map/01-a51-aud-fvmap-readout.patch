@@ -1,0 +1,230 @@
+diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
+index db7ebe7f196dd97da2f2831d23475889f08c7936..04c945b4c6eb24e16aea725665c4dae442883142 100644
+--- a/drivers/firmware/samsung/exynos-acpm.c
++++ b/drivers/firmware/samsung/exynos-acpm.c
+@@ -1012,6 +1012,217 @@ static void acpm_setup_ops(struct acpm_info *acpm)
+ 	pmic_ops->update_reg = acpm_pmic_update_reg;
+ }
+ 
++/*
++ * Galaxy A51 Audio10: inspect only the firmware-owned AUD table.
++ * Vendor 9610 layout: acpm.c plugins_init(), fvmap.h, fvmap.c and
++ * exynos9610/acpm_dvfs_exynos9610.h. No ACPM or ABOX command is sent.
++ */
++#define A51_AUD_SRAM_START	0x2039000
++#define A51_AUD_SRAM_SIZE	0x15000
++#define A51_AUD_INITDATA	0x6f00
++#define A51_AUD_PLUGIN_ID	1
++#define A51_AUD_PLUGIN_STRIDE	0x30
++#define A51_AUD_PLUGIN_MAX	32
++#define A51_AUD_FVMAP_OFFSET	0x6000
++#define A51_AUD_FVMAP_LIMIT	0x2000
++#define A51_AUD_DOMAIN_COUNT	10
++#define A51_AUD_DOMAIN_ID	8
++#define A51_AUD_DOMAIN_STRIDE	24
++#define A51_AUD_MAX_ROWS	32
++#define A51_AUD_BOOT_KHZ	1180000
++
++struct a51_aud_opps {
++	u32 level_count;
++	u32 raw_type;
++	u32 raw_init_level;
++	u32 rows[A51_AUD_MAX_ROWS][2];
++};
++
++static bool a51_aud_range(size_t size, u32 offset, u32 bytes)
++{
++	return IS_ALIGNED(offset, sizeof(u32)) && offset <= size &&
++	       bytes <= size - offset;
++}
++
++/* The firmware name may not be word aligned. Extract bytes from aligned
++ * readl() only: byte accesses to this SRAM can raise an SError.
++ */
++static bool a51_aud_dvfs_name(struct acpm_info *acpm, u32 offset)
++{
++	char name[40] = {};
++	u32 pos, val = 0;
++	unsigned int i;
++
++	if (!offset || offset >= acpm->sram_size)
++		return false;
++
++	for (i = 0; i < sizeof(name) - 1; i++) {
++		pos = offset + i;
++		if (!a51_aud_range(acpm->sram_size, pos & ~3U, 4))
++			return false;
++		if (!i || !(pos & 3))
++			val = readl(acpm->sram_base + (pos & ~3U));
++		name[i] = (val >> (8 * (pos & 3))) & 0xff;
++		if (!name[i])
++			return strstr(name, "DVFS") || strstr(name, "dvfs");
++	}
++	return false;
++}
++
++static int a51_aud_capture(struct acpm_info *acpm, struct a51_aud_opps *opps)
++{
++	void __iomem *sram = acpm->sram_base;
++	u32 table, count, descriptor = 0, base, size, fvmap, row_off, header;
++	u32 attr, i, j;
++
++	if (acpm->initdata_base != A51_AUD_INITDATA ||
++	    acpm->sram_size != A51_AUD_SRAM_SIZE)
++		return -EOPNOTSUPP;
++
++	table = readl(sram + A51_AUD_INITDATA);
++	count = readl(sram + A51_AUD_INITDATA + 4);
++	if (!table || !count || count > A51_AUD_PLUGIN_MAX ||
++	    !a51_aud_range(acpm->sram_size, table, count * A51_AUD_PLUGIN_STRIDE))
++		return -EBADMSG;
++
++	for (i = 0; i < count; i++) {
++		u32 off = table + i * A51_AUD_PLUGIN_STRIDE;
++
++		if (readl(sram + off) != A51_AUD_PLUGIN_ID)
++			continue;
++		if (descriptor)
++			return -EBADMSG;
++		descriptor = off;
++	}
++	if (!descriptor ||
++	    (readl(sram + descriptor + 32) & 0xff) != 1 ||
++	    (readl(sram + descriptor + 40) & 0xff) != 1)
++		return -ENODATA;
++	if (!a51_aud_dvfs_name(acpm, readl(sram + descriptor + 44)))
++		return -EBADMSG;
++
++	base = readl(sram + descriptor + 4) & ~1U;
++	size = readl(sram + descriptor + 36);
++	if (!base || !a51_aud_range(acpm->sram_size, base, size) ||
++	    size <= A51_AUD_FVMAP_OFFSET)
++		return -EBADMSG;
++
++	size = min(size - A51_AUD_FVMAP_OFFSET, (u32)A51_AUD_FVMAP_LIMIT);
++	if (size < A51_AUD_DOMAIN_COUNT * A51_AUD_DOMAIN_STRIDE)
++		return -EBADMSG;
++
++	fvmap = base + A51_AUD_FVMAP_OFFSET;
++	header = fvmap + A51_AUD_DOMAIN_ID * A51_AUD_DOMAIN_STRIDE;
++	attr = readl(sram + header);
++	opps->raw_type = attr & 0xff;
++	opps->level_count = (attr >> 8) & 0xff;
++	opps->raw_init_level = readl(sram + header + 8) & 0xff;
++	/* o_ratevolt is a little-endian u16 at offset 20 in the
++	 * per-domain header. It is relative to the entire FV map.
++	 */
++	row_off = readl(sram + header + 20) & 0xffff;
++	if (!opps->level_count)
++		return -ENOENT;
++	if (opps->level_count > A51_AUD_MAX_ROWS ||
++	    row_off < A51_AUD_DOMAIN_COUNT * A51_AUD_DOMAIN_STRIDE ||
++	    !a51_aud_range(size, row_off, opps->level_count * 8))
++		return -EBADMSG;
++
++	for (i = 0; i < opps->level_count; i++) {
++		u32 rate = readl(sram + fvmap + row_off + i * 8);
++		u32 volt = readl(sram + fvmap + row_off + i * 8 + 4);
++
++		/* Reject empty, outlandish or duplicate rows. This is data
++		 * validation, not electrical permission to use an OPP.
++		 */
++		if (!rate || rate > 3000000 || !volt || volt > 2000000)
++			return -EBADMSG;
++		for (j = 0; j < i; j++)
++			if (rate == opps->rows[j][0])
++				return -EBADMSG;
++		opps->rows[i][0] = rate;
++		opps->rows[i][1] = volt;
++	}
++
++	return 0;
++}
++
++static int a51_aud_fvmap_show(struct seq_file *s, void *unused)
++{
++	struct a51_aud_opps first = {}, second = {};
++	struct acpm_info *acpm = s->private;
++	unsigned int i;
++	int ret, again;
++
++	ret = a51_aud_capture(acpm, &first);
++	again = a51_aud_capture(acpm, &second);
++	seq_puts(s, "a51-aud-fvmap-v1\n");
++
++	if (ret != again || (!ret && memcmp(&first, &second, sizeof(first)))) {
++		seq_puts(s, "status=unstable\n");
++		return 0;
++	}
++
++	switch (ret) {
++	case -ENODATA:
++		seq_puts(s, "status=no-attached-dvfs-plugin\n");
++		return 0;
++	case -ENOENT:
++		seq_puts(s, "status=no-aud-levels\n");
++		return 0;
++	case -EBADMSG:
++		seq_puts(s, "status=malformed-fvmap\n");
++		return 0;
++	case -EOPNOTSUPP:
++		seq_puts(s, "status=unsupported-sram-layout\n");
++		return 0;
++	}
++
++	seq_puts(s, "status=present\n");
++	seq_printf(s, "domain=%u\nlevels=%u\ntype_raw=%u\ninit_level_raw=%u\n",
++		   A51_AUD_DOMAIN_ID, first.level_count, first.raw_type,
++		   first.raw_init_level);
++	seq_printf(s, "vendor_boot_khz=%u\n", A51_AUD_BOOT_KHZ);
++	for (i = 0; i < first.level_count; i++)
++		seq_printf(s, "opp %u %u\n", first.rows[i][0], first.rows[i][1]);
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(a51_aud_fvmap);
++
++static void a51_aud_debugfs_remove(void *arg)
++{
++	debugfs_remove(arg);
++}
++
++static void a51_aud_debugfs_create(struct acpm_info *acpm,
++				   const struct resource *res)
++{
++	struct device_node *root;
++	const char *model;
++	struct dentry *entry;
++	bool supported;
++
++	if (!of_device_is_compatible(acpm->dev->of_node,
++				     "samsung,exynos9611-acpm-ipc") ||
++	    res->start != A51_AUD_SRAM_START ||
++	    resource_size(res) != A51_AUD_SRAM_SIZE)
++		return;
++	root = of_find_node_by_path("/");
++	if (!root)
++		return;
++	supported = !of_property_read_string(root, "model", &model) &&
++		!strcmp(model, "Samsung A51 EUR OPEN REV01 based on Exynos9611");
++	of_node_put(root);
++	if (!supported)
++		return;
++	entry = debugfs_create_file("a51_aud_fvmap", 0400, acpm->debugfs, acpm,
++				    &a51_aud_fvmap_fops);
++	if (!IS_ERR_OR_NULL(entry) &&
++	    devm_add_action_or_reset(acpm->dev, a51_aud_debugfs_remove, entry))
++		dev_warn(acpm->dev, "Could not retain the A51 AUD readout\n");
++}
++
+ static int acpm_probe(struct platform_device *pdev)
+ {
+ 	const struct acpm_match_data *match_data;
+@@ -1070,6 +1281,7 @@ static int acpm_probe(struct platform_device *pdev)
+ 			    &acpm_plugins_fops);
+ 	debugfs_create_file("fvmap_raw", 0444, acpm->debugfs, acpm,
+ 			    &acpm_fvmap_raw_fops);
++	a51_aud_debugfs_create(acpm, &res);
+ 
+ 	return devm_of_platform_populate(dev);
+ }

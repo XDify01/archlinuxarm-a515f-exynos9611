@@ -39,11 +39,11 @@ are implied by successful host builds.
 
 | Workstream | Included | First hardware check |
 | --- | --- | --- |
-| [Wi-Fi WPA3-SAE](WIFI-SAE.md) | Opt-in vendor-protocol station authentication; existing WPA2 remains the default | Confirm WPA2 first. Then join an SAE-only AP you control, confirm SAE and PMF on the AP, get an address, and pass traffic. Check a wrong password fails and a correct retry works. |
-| [CPU idle](CPU-IDLE-TEST.md) | Opt-in local Cortex-A53 C2. Cortex-A73, cluster idle and system suspend are unchanged. | Enable C2 on one little core, check residency and wakeup, then compare discharge under the same screen and workload conditions. |
-| [GPU DVFS](GPU-DVFS-A51.md) | Opt-in G3D ACPM path; fixed-clock Panfrost remains the default. | Verify the preflight reads a consistent boot rate. Check idle-to-load-to-idle rate readbacks, rendering, thermal behavior and stable display. Stop after an unconfirmed transition. |
-| [Sensors](SENSORS-A51.md) | Default-enabled Hall switch and offline CHUB firmware verification. No CHUB-backed IIO streams. | Without a cover, verify `a51-hall` registers and stays open; with a cover, test ten cycles and expect one lid event per transition. Run the host firmware preflight separately. |
-| [Audio](../experiments/audio09/README.md) | Separate Audio09 r4 experiment continued from r3. No ALSA card, playback or capture. | Check codec ID `0x6451` and run the CPU-off SRAM/IOMMU preflight once. The expected outcome explicitly leaves DSP boot blocked. Use a clean checkout for the isolated experiment. |
+| [Wi-Fi WPA3-SAE](WIFI-SAE.md) | Opt-in station authentication with association IE reporting and optional EAPOL metadata. Existing WPA2 remains the default. | Retry the same SSID with the temporary SAE-only client profile. Look for a completed four-way handshake and verify traffic. Capture the documented diagnostics if it stalls. |
+| [CPU idle](CPU-IDLE-TEST.md) | Opt-in local Cortex-A53 C2. Cortex-A73, cluster idle and system suspend are unchanged. | Compare read-only counter deltas with C2 disabled, enabled for one little core, then disabled again. Use matched conditions before comparing discharge. |
+| [GPU DVFS](GPU-DVFS-A51.md) | Opt-in G3D ACPM path now retries if ACPM probes later; fixed-clock Panfrost remains the default. | After the provider binds, look for the GPU devfreq node and verified boot rate. Only then test physical frequency readback and render stability. |
+| [Sensors](SENSORS-A51.md) | Default-enabled Hall switch, offline CHUB firmware verification, and a read-only CHUB target snapshot. No CHUB-backed IIO streams. | Without a cover, verify `a51-hall` registers and stays open. Capture the CHUB target snapshot separately; no new BOOT is required for it. |
+| [Audio](../experiments/audio-aud-map/README.md) | Isolated Audio10 AUD table readout after the Audio09 r4 staging pass. No DSP execution, ALSA card, playback or capture. | Boot the isolated diagnostic and compare two AUD table snapshots for the exact vendor boot operating point. Do not load the Audio09 modules for this check. |
 
 Report whether each opt-in preflight passed or stopped, the matching kernel
 release, and the first error or regression (if any). A passed audio or CHUB
