@@ -1,0 +1,375 @@
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+--- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+@@ -555,6 +555,13 @@
+ 
+ &i2c_6 {
+ 	status = "okay";
++
++	codec@1b {
++		compatible = "samsung,a51-rt5665-id";
++		reg = <0x1b>;
++		vddio-supply = <&audio_vddio>;
++		vdda-supply = <&audio_vdda>;
++	};
+ };
+ 
+ /*
+@@ -877,6 +884,18 @@
+ 			regulator-min-microvolt = <1800000>;
+ 			regulator-max-microvolt = <1800000>;
+ 		};
++
++		audio_vdda: LDO40 {
++			regulator-name = "a51-audio-3v3";
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3300000>;
++		};
++
++		audio_vddio: LDO42 {
++			regulator-name = "a51-audio-1v8";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++		};
+ 	};
+ };
+ 
+diff --git a/drivers/regulator/s2mpu09-regulator.c b/drivers/regulator/s2mpu09-regulator.c
+--- a/drivers/regulator/s2mpu09-regulator.c
++++ b/drivers/regulator/s2mpu09-regulator.c
+@@ -140,6 +140,42 @@
+ 	.get_voltage_sel	= s2mpu09_ldo_get_voltage_sel,
+ };
+ 
++/*
++ * Only the two audio rails distinguish inherited PMIC modes 1/2/3.
++ */
++static unsigned int s2mpu09_audio_get_mode(struct regulator_dev *rdev)
++{
++	struct s2mpu09_regulator *reg = rdev_get_drvdata(rdev);
++	u8 val;
++	int ret;
++
++	ret = s2mpu09_read(reg, &val);
++	if (ret)
++		return ret;
++
++	switch (val & S2MPU09_LDO_ENABLE_MASK) {
++	case 0x40:
++		return REGULATOR_MODE_STANDBY;
++	case 0x80:
++		return REGULATOR_MODE_IDLE;
++	case 0xc0:
++		return REGULATOR_MODE_NORMAL;
++	default:
++		return REGULATOR_MODE_INVALID;
++	}
++}
++
++static const struct regulator_ops s2mpu09_audio_ldo_ops = {
++	.enable			= s2mpu09_ldo_enable,
++	.disable		= s2mpu09_ldo_disable,
++	.is_enabled		= s2mpu09_ldo_is_enabled,
++	.list_voltage		= regulator_list_voltage_linear,
++	.map_voltage		= regulator_map_voltage_linear,
++	.set_voltage_sel	= s2mpu09_ldo_set_voltage_sel,
++	.get_voltage_sel	= s2mpu09_ldo_get_voltage_sel,
++	.get_mode		= s2mpu09_audio_get_mode,
++};
++
+ /*
+  * min_uv/uV_step follow the vendor S2MPU09 regulator table (LDO_MINx and
+  * LDO_STEPx in include/linux/mfd/samsung/s2mpu09-regulator.h).  boot_uv is
+@@ -160,6 +196,8 @@
+ 	{ "LDO13", 0x46,  700000, 25000, 1800000, false },
+ 	{ "LDO14", 0x47, 1800000, 25000, 3000000, false },
+ 	{ "LDO39", 0x60,  700000, 25000, 1800000, false },
++	{ "LDO40", 0x61, 1800000, 25000, 3300000, false },
++	{ "LDO42", 0x63,  700000, 25000, 1800000, false },
+ };
+ 
+ static const struct s2mpu09_rail_info *s2mpu09_rail_match(const char *name)
+@@ -218,6 +256,8 @@
+ 		rail->desc.owner = THIS_MODULE;
+ 		rail->desc.type = REGULATOR_VOLTAGE;
+ 		rail->desc.ops = &s2mpu09_ldo_ops;
++		if (info->ctrl_reg == 0x61 || info->ctrl_reg == 0x63)
++			rail->desc.ops = &s2mpu09_audio_ldo_ops;
+ 		rail->desc.name = child->name;
+ 		rail->desc.min_uV = info->min_uv;
+ 		rail->desc.uV_step = info->step_uv;
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -661,4 +661,12 @@
+ source "drivers/misc/keba/Kconfig"
+ source "drivers/misc/amd-sbi/Kconfig"
+ source "drivers/misc/rp1/Kconfig"
++
++config A51_RT5665_ID
++	tristate "Galaxy A51 RT5665 identification diagnostic"
++	depends on I2C && OF && REGULATOR
++	help
++	  Experimental identification-only driver for the Galaxy A51.
++	  Power the two codec supplies only with the arm module parameter,
++	  then read the device ID without resetting or configuring audio.
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -75,3 +75,4 @@
+ obj-y				+= keba/
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
++obj-$(CONFIG_A51_RT5665_ID)	+= a51-rt5665-id.o
+diff --git a/drivers/misc/a51-rt5665-id.c b/drivers/misc/a51-rt5665-id.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/a51-rt5665-id.c
+@@ -0,0 +1,226 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Galaxy A51: RT5665 supply and identification diagnostic, no audio setup. */
++#include <linux/delay.h>
++#include <linux/i2c.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++#include <linux/slab.h>
++
++static bool arm;
++module_param(arm, bool, 0400);
++MODULE_PARM_DESC(arm, "Explicitly allow codec power and ID read (default off)");
++
++struct a51_codec_id {
++	struct device *dev;
++	struct regulator *vddio;
++	struct regulator *vdda;
++	bool io_enabled;
++	bool analog_enabled;
++	u16 id;
++};
++
++/* Match the downstream RT5665 power-toggle order, not devres LIFO order. */
++static void a51_codec_power_off(void *arg)
++{
++	struct a51_codec_id *s = arg;
++	int ret;
++
++	if (s->io_enabled) {
++		ret = regulator_disable(s->vddio);
++		if (ret)
++			dev_err(s->dev, "LDO42 disable failed: %d\n", ret);
++		else
++			s->io_enabled = false;
++	}
++	if (s->analog_enabled) {
++		ret = regulator_disable(s->vdda);
++		if (ret)
++			dev_err(s->dev, "LDO40 disable failed: %d\n", ret);
++		else
++			s->analog_enabled = false;
++	}
++}
++
++/* The audio-only provider exposes the raw enable-field mode. */
++static int a51_codec_supply_state(struct device *dev, struct regulator *reg,
++				  const char *name)
++{
++	int mode = regulator_get_mode(reg);
++
++	if (mode < 0)
++		return mode;
++	if (mode == REGULATOR_MODE_INVALID)
++		return 0;
++	if (mode == REGULATOR_MODE_NORMAL)
++		return 1;
++	dev_err(dev, "%s: unexpected PMIC mode %#x\n", name, mode);
++	return -EIO;
++}
++
++static int a51_codec_check_voltage(struct device *dev, struct regulator *reg,
++				   const char *name, int uv)
++{
++	int actual = regulator_get_voltage(reg);
++
++	if (actual < 0)
++		return actual;
++	if (actual != uv) {
++		dev_err(dev, "%s: selector reports %d uV, expected %d\n",
++			name, actual, uv);
++		return -EIO;
++	}
++	return 0;
++}
++
++static int a51_codec_check_supply(struct device *dev, struct regulator *reg,
++				  const char *name, int uv)
++{
++	int enabled, actual;
++
++	enabled = a51_codec_supply_state(dev, reg, name);
++	if (enabled < 0)
++		return enabled;
++	actual = regulator_get_voltage(reg);
++	if (actual < 0)
++		return actual;
++	dev_info(dev, "%s: enabled=%d voltage=%d uV\n", name, enabled, actual);
++	if (!enabled || actual != uv)
++		return -EIO;
++	return 0;
++}
++
++static ssize_t device_id_show(struct device *dev,
++			      struct device_attribute *attr, char *buf)
++{
++	struct a51_codec_id *s = dev_get_drvdata(dev);
++
++	return sysfs_emit(buf, "0x%04x\n", s->id);
++}
++static DEVICE_ATTR_RO(device_id);
++
++static struct attribute *a51_codec_attrs[] = {
++	&dev_attr_device_id.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(a51_codec);
++
++static int a51_codec_probe(struct i2c_client *client)
++{
++	struct device *dev = &client->dev;
++	struct a51_codec_id *s;
++	u8 addr[] = { 0x00, 0xff }, data[2];
++	struct i2c_msg msgs[] = {
++		{ .addr = client->addr, .len = sizeof(addr), .buf = addr },
++		{ .addr = client->addr, .flags = I2C_M_RD,
++		  .len = sizeof(data), .buf = data },
++	};
++	int io, analog, ret;
++
++	if (!arm)
++		return -ENODEV;
++	if (!of_device_is_compatible(dev->of_node, "samsung,a51-rt5665-id") ||
++	    client->addr != 0x1b || (client->flags & I2C_CLIENT_TEN))
++		return -ENODEV;
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_I2C))
++		return -EOPNOTSUPP;
++
++	s = devm_kzalloc(dev, sizeof(*s), GFP_KERNEL);
++	if (!s)
++		return -ENOMEM;
++	s->dev = dev;
++	s->vddio = devm_regulator_get_optional(dev, "vddio");
++	if (IS_ERR(s->vddio))
++		return dev_err_probe(dev, PTR_ERR(s->vddio), "missing LDO42\n");
++	s->vdda = devm_regulator_get_optional(dev, "vdda");
++	if (IS_ERR(s->vdda))
++		return dev_err_probe(dev, PTR_ERR(s->vdda), "missing LDO40\n");
++
++	/* Don't attempt to repair an unexplained partially powered codec. */
++	io = a51_codec_supply_state(dev, s->vddio, "LDO42");
++	if (io < 0)
++		return dev_err_probe(dev, io, "LDO42 state unavailable\n");
++	analog = a51_codec_supply_state(dev, s->vdda, "LDO40");
++	if (analog < 0)
++		return dev_err_probe(dev, analog, "LDO40 state unavailable\n");
++	dev_info(dev, "initial supplies: LDO42=%d LDO40=%d\n", io, analog);
++	if (!!io != !!analog)
++		return dev_err_probe(dev, -EIO, "mixed initial supply state\n");
++	if (io) {
++		ret = a51_codec_check_supply(dev, s->vddio, "LDO42", 1800000);
++		if (ret)
++			return dev_err_probe(dev, ret, "inherited LDO42 invalid\n");
++		ret = a51_codec_check_supply(dev, s->vdda, "LDO40", 3300000);
++		if (ret)
++			return dev_err_probe(dev, ret, "inherited LDO40 invalid\n");
++	}
++	ret = regulator_set_voltage(s->vddio, 1800000, 1800000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO42 voltage request failed\n");
++	ret = regulator_set_voltage(s->vdda, 3300000, 3300000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO40 voltage request failed\n");
++	/* Verify programmed selectors before applying either power rail. */
++	ret = a51_codec_check_voltage(dev, s->vddio, "LDO42", 1800000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO42 pre-enable readback failed\n");
++	ret = a51_codec_check_voltage(dev, s->vdda, "LDO40", 3300000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO40 pre-enable readback failed\n");
++	ret = devm_add_action_or_reset(dev, a51_codec_power_off, s);
++	if (ret)
++		return ret;
++
++	ret = regulator_enable(s->vddio);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO42 enable failed\n");
++	s->io_enabled = true;
++	ret = regulator_enable(s->vdda);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO40 enable failed\n");
++	s->analog_enabled = true;
++	msleep(300);
++	ret = a51_codec_check_supply(dev, s->vddio, "LDO42", 1800000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO42 readback failed\n");
++	ret = a51_codec_check_supply(dev, s->vdda, "LDO40", 3300000);
++	if (ret)
++		return dev_err_probe(dev, ret, "LDO40 readback failed\n");
++
++	/* Only the register-address phase is a write; no register value is sent. */
++	ret = i2c_transfer(client->adapter, msgs, ARRAY_SIZE(msgs));
++	if (ret != ARRAY_SIZE(msgs))
++		return dev_err_probe(dev, ret < 0 ? ret : -EIO,
++				     "RT5665 ID transfer failed (%d)\n", ret);
++	s->id = (data[0] << 8) | data[1];
++	if (s->id != 0x6451)
++		return dev_err_probe(dev, -ENODEV, "unexpected ID 0x%04x\n", s->id);
++	i2c_set_clientdata(client, s);
++	dev_info(dev, "RT5665 family ID 0x%04x; no audio configured\n", s->id);
++	return 0;
++}
++
++static void a51_codec_shutdown(struct i2c_client *client)
++{
++	a51_codec_power_off(i2c_get_clientdata(client));
++}
++
++static const struct of_device_id a51_codec_of_match[] = {
++	{ .compatible = "samsung,a51-rt5665-id" },
++	{ }
++};
++/* No modalias: this diagnostic must be loaded explicitly with arm=1. */
++
++static struct i2c_driver a51_codec_driver = {
++	.driver = {
++		.name = "a51-rt5665-id",
++		.of_match_table = a51_codec_of_match,
++		.dev_groups = a51_codec_groups,
++	},
++	.probe = a51_codec_probe,
++	.shutdown = a51_codec_shutdown,
++};
++module_i2c_driver(a51_codec_driver);
++
++MODULE_DESCRIPTION("Galaxy A51 RT5665 identification diagnostic");
++MODULE_LICENSE("GPL");
+diff --git a/Documentation/devicetree/bindings/misc/samsung,a51-rt5665-id.txt b/Documentation/devicetree/bindings/misc/samsung,a51-rt5665-id.txt
+new file mode 100644
+--- /dev/null
++++ b/Documentation/devicetree/bindings/misc/samsung,a51-rt5665-id.txt
+@@ -0,0 +1,15 @@
++Samsung Galaxy A51 RT5665 experimental identity diagnostic
++
++This local bring-up binding is intentionally distinct from realtek,rt5665.
++It must be removed when the normal ASoC codec replaces the diagnostic.
++No IRQ, MCLK, amplifier or audio DAI is configured by this binding.
++
++Required properties:
++- compatible: "samsung,a51-rt5665-id"
++- reg: 0x1b (7-bit I2C address)
++- vddio-supply: 1.8 V codec supply, S2MPU09 LDO42 on SM-A515F
++- vdda-supply: 3.3 V codec supply, S2MPU09 LDO40 on SM-A515F
++
++The diagnostic requires an explicit arm=1 module parameter. Supply
++registration itself is subject to normal regulator-core constraints and
++unused-regulator handling. Do not add an always-on constraint for testing.

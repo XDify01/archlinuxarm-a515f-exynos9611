@@ -1,5 +1,7 @@
 # Galaxy A51 Arch Linux ARM — image builders (development v1)
 
+For the experimental hardware branch, see the [on-device bring-up checklist](docs/HARDWARE-BRINGUP-TESTS.md).
+
 This is an **overlay for the existing `~/archlinux-a51` build directory**, not a standalone clone of Linux. It uses the exact revisions and full kernel configuration from your handoff. It does not replace the current `output/boot-arch.img`, `output/boot-arch.tar`, `output/rootfs.img`, stock images, backups, or `linux-a51/a51-phosh/init`. New output goes to `output/a51-v1/`. Nothing here flashes a device, formats a real block device or writes a GPT.
 
 ## 1. Install / configure on WSL
