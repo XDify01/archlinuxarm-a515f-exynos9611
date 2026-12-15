@@ -12,7 +12,7 @@ added = "\n".join(x[1:] for x in source.splitlines()
                   if x.startswith("+") and not x.startswith("+++"))
 a = added.index("static int a51_audio12_check_reply")
 b = added.index("static void a51_audio12_query", a)
-c = added.index("static bool a51_audio12_fresh_slot")
+c = added.index("static bool a51_audio12_fresh_queue_reply")
 d = added.index("\n}\n", c) + 3
 fixture = r"""
 #include <assert.h>
@@ -45,12 +45,16 @@ int main(void)
     const u32 previous[4] = {0x00090008, 394000, 1, 0};
     const u32 fresh[4] = {0x00090008, 1180000, 1, 0};
     const u32 other[4] = {0x00080008, 1180000, 1, 0};
-    assert(a51_audio12_fresh_slot(9, 1, 1, true, previous, fresh, fresh));
-    assert(a51_audio12_fresh_slot(9, 1, 2, false, previous, fresh, fresh));
-    assert(!a51_audio12_fresh_slot(9, 1, 1, false, previous, fresh, fresh));
-    assert(!a51_audio12_fresh_slot(9, 1, 2, true, previous, previous, previous));
-    assert(!a51_audio12_fresh_slot(9, 1, 2, true, previous, fresh, previous));
-    assert(!a51_audio12_fresh_slot(9, 1, 2, true, previous, other, other));
+    const u32 request = 0x00090008;
+    assert(a51_audio12_fresh_queue_reply(request, 0, 1, 0, 15, previous, fresh, fresh));
+    assert(a51_audio12_fresh_queue_reply(request, 14, 0, 14, 15, previous, fresh, fresh));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 0, 0, 15, previous, fresh, fresh));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 2, 0, 15, previous, fresh, fresh));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 1, 1, 15, previous, fresh, fresh));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 1, 0, 15, previous, previous, previous));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 1, 0, 15, previous, fresh, previous));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 1, 0, 15, previous, other, other));
+    assert(!a51_audio12_fresh_queue_reply(request, 0, 0, 0, 1, previous, fresh, fresh));
     return 0;
 }
 """

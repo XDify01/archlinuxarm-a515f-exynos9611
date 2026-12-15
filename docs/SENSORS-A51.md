@@ -91,6 +91,21 @@ lengths and event counts against `chub_ipc.h` and `chub_ipc.c` in the pinned
 vendor tree. It does not interpret sensor payloads or prove liveness. There is
 no capture step to run on the phone.
 
+The kernel patch now also carries a reusable C parser for the pinned REV01
+firmware geometry and the first pending payload in an immutable IPC snapshot.
+It is not connected to a device driver and does not implement live ring
+synchronization, acknowledgements, or sensor decoding. To test the exact
+kernel-side code with synthetic inputs:
+
+```sh
+KERNEL_STAGE=$(bash scripts/prepare-kernel.sh)
+TMP=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -I "$KERNEL_STAGE/drivers/iio/common" \
+   tests/test-a51-chub-ipc-core.c -o "$TMP/a51-chub-ipc-core"
+"$TMP/a51-chub-ipc-core"
+rm -rf "$TMP"
+```
+
 ## Required CHUB milestones before exposing IIO
 
 Reference: Samsung vendor mirror at `23f87fb36310eee5e8ec5e27a3a0cd089209cbb4`,
@@ -146,3 +161,12 @@ dependencies: clock/QCH control, existing PMU regmap ownership, secure-monitor
 permission, and address-window setup. Several vendor PMU waits use distinct
 status and condition addresses. Do not copy the reset tables as independent
 writes or assume the current boot chain provides equivalent secure access.
+
+A minimal cold-start transport is still the next hardware milestone. The
+vendor Exynos9610 probe enables the ACPM DLL and obtains the CHUB bus and
+CMGP clocks before powering the hub. Those clock provider and rail
+dependencies must be mapped to owned Linux resources. The vendor's private
+TZPC operation is shown in block-reset recovery, not evidence that cold
+startup is currently denied by TrustZone. Use the existing PMU regmap for
+reset control and qualify failure cleanup before exposing an activation
+path. No new CHUB device test is needed for the parser.

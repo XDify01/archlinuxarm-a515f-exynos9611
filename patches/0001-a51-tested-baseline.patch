@@ -1,5 +1,5 @@
 diff --git a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
-index be19818..03548cb 100644
+index be19818..ee5033d 100644
 --- a/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
 +++ b/Documentation/devicetree/bindings/gpu/arm,mali-bifrost.yaml
 @@ -32,6 +32,7 @@ properties:
@@ -10,18 +10,20 @@ index be19818..03548cb 100644
            - const: arm,mali-bifrost # Mali Bifrost GPU model/revision is fully discoverable
        - items:
            - enum:
-@@ -75,6 +76,10 @@ properties:
+@@ -75,6 +76,12 @@ properties:
  
    sram-supply: true
  
 +  samsung,acpm-dvfs:
 +    $ref: /schemas/types.yaml#/definitions/phandle
-+    description: Exynos9611 ACPM DVFS child controlling the GPU clock and rail.
++    description:
++      Exynos9611 ACPM DVFS command endpoint used to control the GPU clock
++      and rail, distinct from the firmware's MIF notification endpoint.
 +
    operating-points-v2: true
  
    power-domains:
-@@ -130,6 +135,21 @@ required:
+@@ -130,6 +137,21 @@ required:
  additionalProperties: false
  
  allOf:
@@ -335,7 +337,7 @@ index 0000000..d22e5ff
 +  samsung,keep-phy-active-on-host-exit: keep PHY suspend disabled until
 +    xHCI unregister completes (USB2 DRD test). Does not delay VBUS shutdown.
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
-index 9b3e3d4..b2677b1 100644
+index 9b3e3d4..936dcf8 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 +++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
 @@ -20,6 +20,32 @@ / {
@@ -691,13 +693,34 @@ index 9b3e3d4..b2677b1 100644
 +		     <GIC_SPI 65 IRQ_TYPE_LEVEL_HIGH>;
 +	interrupt-names = "job", "mmu", "gpu";
 +	operating-points-v2 = <&g3d_opp_table>;
-+	samsung,acpm-dvfs = <&acpm_dvfs>;
++	samsung,acpm-dvfs = <&acpm_dvfs_cmd>;
 +};
 diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-index b8cbd8c..8efc479 100644
+index b8cbd8c..15356eb 100644
 --- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
 +++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
-@@ -126,7 +126,7 @@ acpm_dvfs: dvfs {
+@@ -102,11 +102,16 @@ acpm_ipc: power-management {
+ 			samsung,pmic-readout-probe;
+ 
+ 			/*
+-			 * CPU DVFS is firmware owned: channel 5 carries the
+-			 * {id, rate, command, arg} requests.  Vendor node:
+-			 * DOWNSTREAM_READONLY/arch/arm64/boot/dts/exynos/
+-			 * exynos9610.dts:688-690.
++			 * The vendor ACPM CAL clock-controller node sends
++			 * DVFS commands on channel 0. This endpoint only
++			 * describes that route; it does not claim a mailbox.
+ 			 */
++			acpm_dvfs_cmd: dvfs-command {
++				compatible = "samsung,exynos9611-acpm-dvfs-command";
++				acpm-ipc-channel = <0>;
++			};
++
++			/* Vendor channel 5 is the MIF QoS notification endpoint. */
+ 			acpm_dvfs: dvfs {
+ 				compatible = "samsung,exynos-acpm-dvfs";
+ 				acpm-ipc-channel = <5>;
+@@ -126,7 +131,7 @@ acpm_dvfs: dvfs {
  			 * regulator-summary.txt); mainline had no consumer for
  			 * them, so the PHY was left unpowered.
  			 */
@@ -706,7 +729,7 @@ index b8cbd8c..8efc479 100644
  				compatible = "samsung,s2mpu09-pmic";
  
  				regulators {
-@@ -338,6 +338,19 @@ cmu_cmgp: clock-controller@11c00000 {
+@@ -338,6 +343,19 @@ cmu_cmgp: clock-controller@11c00000 {
  			      "clkcmu_cmgp_bus";
  	};
  
@@ -726,7 +749,7 @@ index b8cbd8c..8efc479 100644
  	/*
  	 * Watchdogs.  DOWNSTREAM_READONLY/arch/arm64/boot/dts/exynos/
  	 * exynos9610.dts:2839-2860 uses "samsung,exynos7-wdt" for WDT_CPUCL0
-@@ -603,6 +616,8 @@ cpu0: cpu@0 {
+@@ -603,6 +621,8 @@ cpu0: cpu@0 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x0>;
  			enable-method = "psci";
@@ -735,7 +758,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -615,6 +630,7 @@ cpu1: cpu@1 {
+@@ -615,6 +635,7 @@ cpu1: cpu@1 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x1>;
  			enable-method = "psci";
@@ -743,7 +766,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -627,6 +643,7 @@ cpu2: cpu@2 {
+@@ -627,6 +648,7 @@ cpu2: cpu@2 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x2>;
  			enable-method = "psci";
@@ -751,7 +774,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -639,6 +656,7 @@ cpu3: cpu@3 {
+@@ -639,6 +661,7 @@ cpu3: cpu@3 {
  			compatible = "arm,cortex-a53", "arm,armv8";
  			reg = <0x0 0x3>;
  			enable-method = "psci";
@@ -759,7 +782,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -651,6 +669,8 @@ cpu4: cpu@100 {
+@@ -651,6 +674,8 @@ cpu4: cpu@100 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x100>;
  			enable-method = "psci";
@@ -768,7 +791,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -663,6 +683,7 @@ cpu5: cpu@101 {
+@@ -663,6 +688,7 @@ cpu5: cpu@101 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x101>;
  			enable-method = "psci";
@@ -776,7 +799,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -675,6 +696,7 @@ cpu6: cpu@102 {
+@@ -675,6 +701,7 @@ cpu6: cpu@102 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x102>;
  			enable-method = "psci";
@@ -784,7 +807,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  
-@@ -687,6 +709,7 @@ cpu7: cpu@103 {
+@@ -687,6 +714,7 @@ cpu7: cpu@103 {
  			compatible = "arm,cortex-a73", "arm,armv8";
  			reg = <0x0 0x103>;
  			enable-method = "psci";
@@ -792,7 +815,7 @@ index b8cbd8c..8efc479 100644
  			#cooling-cells = <2>;
  		};
  	};
-@@ -754,14 +777,18 @@ etc0-gpio-bank {
+@@ -754,14 +782,18 @@ etc0-gpio-bank {
  			#gpio-cells = <2>;
  		};
  
@@ -816,7 +839,7 @@ index b8cbd8c..8efc479 100644
  		};
  		gpa1: gpa1-gpio-bank {
  			gpio-controller;
-@@ -868,12 +895,12 @@ gpm7-gpio-bank {
+@@ -868,12 +900,12 @@ gpm7-gpio-bank {
  			#gpio-cells = <2>;
  		};
  
@@ -831,7 +854,7 @@ index b8cbd8c..8efc479 100644
  			gpio-controller;
  			#gpio-cells = <2>;
  		};
-@@ -1095,7 +1122,7 @@ gpc2-gpio-bank {
+@@ -1095,7 +1127,7 @@ gpc2-gpio-bank {
  			#gpio-cells = <2>;
  		};
  
@@ -1042,7 +1065,7 @@ index 0000000..6c0ecc4
 +}
 +device_initcall(a51_cpuidle_init);
 diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
-index 6aef2ba..654201d 100644
+index 6aef2ba..ddd3da9 100644
 --- a/drivers/firmware/samsung/exynos-acpm.c
 +++ b/drivers/firmware/samsung/exynos-acpm.c
 @@ -274,6 +274,28 @@ static int acpm_get_rx(struct acpm_chan *achan, const struct acpm_xfer *xfer)
@@ -1074,7 +1097,18 @@ index 6aef2ba..654201d 100644
  	if (i == rx_front) {
  		acpm_get_saved_rx(achan, xfer, tx_seqnum);
  		return 0;
-@@ -377,12 +399,18 @@ MODULE_PARM_DESC(dump_chan, "ACPM channel to dump on every transfer");
+@@ -367,8 +389,8 @@ static int acpm_get_rx(struct acpm_chan *achan, const struct acpm_xfer *xfer)
+  */
+ /*
+  * Bring-up aid: dump the queue pointers and the raw RX slots of one channel.
+- * Gated by the dump_chan parameter (default: channel 5, the DVFS channel) so
+- * the PMIC channel does not flood the log.
++ * Gated by dump_chan (default: legacy channel 5 diagnostics); select
++ * channel 0 explicitly for the shared CAL command queue.
+  */
+ static unsigned int acpm_dump_chan_id = 5;
+ module_param_named(dump_chan, acpm_dump_chan_id, uint, 0444);
+@@ -377,12 +399,19 @@ MODULE_PARM_DESC(dump_chan, "ACPM channel to dump on every transfer");
  static void acpm_dump_chan(struct acpm_chan *achan, const char *tag)
  {
  	struct device *dev = achan->acpm->dev;
@@ -1090,12 +1124,13 @@ index 6aef2ba..654201d 100644
 +	if (!words)
 +		return;
 +	/* Show all four DVFS words, including the opcode (word 2). */
-+	bytes = min_t(u32, words * sizeof(u32), achan->id == 5 ? 16 : 8);
++	bytes = min_t(u32, words * sizeof(u32),
++		      achan->id == 0 || achan->id == 5 ? 16 : 8);
 +
  	dev_info(dev, "%s ch%u qlen=%u mlen=%u tx f/r=%u/%u rx f/r=%u/%u\n",
  		 tag, achan->id, achan->qlen, achan->mlen,
  		 readl(achan->tx.front), readl(achan->tx.rear),
-@@ -390,13 +418,13 @@ static void acpm_dump_chan(struct acpm_chan *achan, const char *tag)
+@@ -390,13 +419,13 @@ static void acpm_dump_chan(struct acpm_chan *achan, const char *tag)
  
  	for (i = 0; i < achan->qlen && i < ARRAY_SIZE(raw); i++) {
  		__ioread32_copy(raw, achan->rx.base + achan->mlen * i,
@@ -1115,7 +1150,7 @@ index 6aef2ba..654201d 100644
  	}
  }
  
-@@ -633,6 +661,22 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+@@ -633,6 +662,22 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
  
  		mbox_client_txdone(achan->chan, 0);
  		acpm_dump_chan(achan, "post");
@@ -1138,7 +1173,7 @@ index 6aef2ba..654201d 100644
  	}
  
  	/*
-@@ -1565,6 +1609,247 @@ static int acpm_chans_show(struct seq_file *s, void *unused)
+@@ -1565,6 +1610,253 @@ static int acpm_chans_show(struct seq_file *s, void *unused)
  }
  DEFINE_SHOW_ATTRIBUTE(acpm_chans);
  
@@ -1159,7 +1194,7 @@ index 6aef2ba..654201d 100644
 +#define ACPM_A51_FVMAP_HDR_SIZE		24
 +#define ACPM_A51_FVMAP_MAX_ROWS		32
 +#define ACPM_A51_G3D_DOMAIN		4
-+#define ACPM_A51_G3D_CHANNEL		5
++#define ACPM_A51_G3D_CHANNEL		0
 +#define ACPM_A51_G3D_TOLERANCE_HZ	1000000UL
 +
 +struct acpm_a51_g3d_fvmap {
@@ -1211,10 +1246,15 @@ index 6aef2ba..654201d 100644
 +	const struct acpm_chan *achan;
 +	struct acpm_chan_shmem __iomem *desc;
 +	void __iomem *sram = acpm->sram_base;
-+	u32 table, count, field, tx, rx;
++	u32 table, count, field, tx, rx, slot_bytes;
 +	s32 owner;
 +
-+	/* The vendor driver lets the AP use only ipc_ap_max entries. */
++	/*
++	 * Vendor CAL takes the command channel from its clock-controller
++	 * node (0); the separate channel 5 node registers a MIF notification
++	 * callback. Their routing and descriptors are not interchangeable.
++	 * The vendor also only lets the AP use ipc_ap_max entries.
++	 */
 +	count = readl(sram + ACPM_A51_INITDATA + 0x18);
 +	if (count > acpm->num_chans || channel >= count) {
 +		dev_info(acpm->dev, "G3D ACPM preflight: AP channel count %u excludes ch%u\n",
@@ -1237,17 +1277,18 @@ index 6aef2ba..654201d 100644
 +		 achan->mlen, achan->poll_completion);
 +
 +	if (owner != ACPM_A51_DVFS_PLUGIN || achan->id != channel ||
-+	    achan->mlen != 4 * sizeof(u32) || !achan->qlen ||
-+	    achan->qlen > 16 ||
-+	    (achan->qlen == 1 ? achan->type != ACPM_CHAN_TYPE_BUFFER :
-+	     achan->type != ACPM_CHAN_TYPE_QUEUE))
++	    field != BIT(channel) || achan->type != ACPM_CHAN_TYPE_QUEUE ||
++	    !achan->poll_completion || achan->mlen != 4 * sizeof(u32) ||
++	    achan->qlen < 2 || achan->qlen > 16)
 +		return -ENODATA;
 +
 +	/* The firmware's RX and TX descriptors are from its own perspective. */
 +	tx = readl(&desc->rx_base);
 +	rx = readl(&desc->tx_base);
-+	if (!acpm_a51_shared(tx, achan->qlen * achan->mlen) ||
-+	    !acpm_a51_shared(rx, achan->qlen * achan->mlen) ||
++	slot_bytes = achan->qlen * achan->mlen;
++	if (!acpm_a51_shared(tx, slot_bytes) ||
++	    !acpm_a51_shared(rx, slot_bytes) ||
++	    abs_diff(tx, rx) < slot_bytes ||
 +	    achan->tx.base != sram + tx || achan->rx.base != sram + rx ||
 +	    !acpm_a51_shared(achan->tx_off_front, 4) ||
 +	    !acpm_a51_shared(achan->tx_off_rear, 4) ||
@@ -3116,6 +3157,127 @@ index f240089..5f20401 100644
  	ret = regulator_enable(info->vdd);
  	if (ret)
  		return ret;
+diff --git a/drivers/iio/common/a51_chub_ipc.h b/drivers/iio/common/a51_chub_ipc.h
+new file mode 100644
+index 0000000..c1ec10d
+--- /dev/null
++++ b/drivers/iio/common/a51_chub_ipc.h
+@@ -0,0 +1,115 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef A51_CHUB_IPC_H
++#define A51_CHUB_IPC_H
++
++/*
++ * Samsung Exynos9611 A51 REV01 Nanohub IPC181024.
++ * Only normal-memory, stable bytes; never pass an __iomem pointer here.
++ * No register access, firmware execution, producer/consumer updates or IRQs.
++ * Reference: Samsung vendor chub_ipc.h, chub_ipc.c at 23f87fb36310.
++ */
++#define A51_CHUB_BOOTARGS_OFFSET 0x100U
++#define A51_CHUB_BOOTARGS_SIZE 76U
++#define A51_CHUB_IPC_VERSION 181024U
++#define A51_CHUB_BOOT_SIZE 0x1000U
++#define A51_CHUB_OS_OFFSET A51_CHUB_BOOT_SIZE
++#define A51_CHUB_IPC_OFFSET 0x29400U
++#define A51_CHUB_IPC_SIZE 0x6c00U
++
++#define A51_CHUB_DATA_SLOTS 16U
++#define A51_CHUB_MAX_PACKET 769U
++#define A51_CHUB_DATA_CTRL_SIZE 16U
++#define A51_CHUB_SLOT_SIZE ((4U + A51_CHUB_MAX_PACKET + 3U) & ~3U)
++#define A51_CHUB_DATA_RING_SIZE (A51_CHUB_DATA_CTRL_SIZE + \
++				A51_CHUB_DATA_SLOTS * A51_CHUB_SLOT_SIZE)
++
++enum a51_chub_result {
++	A51_CHUB_BAD_SIZE = -2,
++	A51_CHUB_BAD_FORMAT = -1,
++	A51_CHUB_OK = 0,
++	A51_CHUB_EMPTY = 1,
++};
++
++enum a51_chub_direction {
++	A51_CHUB_C2A = 0,
++	A51_CHUB_A2C = 1,
++};
++
++static inline unsigned int a51_chub_le32(const unsigned char *p)
++{
++	return (unsigned int)p[0] | (unsigned int)p[1] << 8 |
++	       (unsigned int)p[2] << 16 | (unsigned int)p[3] << 24;
++}
++
++/*
++ * Only the exact validated REV01 geometry is accepted. Checks placement
++ * and ABI, not integrity: caller must authenticate/select the firmware pair.
++ */
++static inline enum a51_chub_result
++a51_chub_validate_layout(const unsigned char *boot, unsigned long boot_len,
++			 unsigned long os_len)
++{
++	static const unsigned char magic[16] = "Nanohub OS";
++	static const unsigned int windows[] = {
++		0, 0x1000,			/* boot */
++		0x1000, 0x29400,		/* OS */
++		0x29400, 0x30000,		/* IPC */
++		0x30000, 0x40000,		/* RAM */
++		0x3f000, 0x40000,		/* shared (within RAM) */
++		0, 0x40000,			/* dump (all SRAM) */
++	};
++	const unsigned char *map;
++	unsigned int i;
++
++	if (boot_len < A51_CHUB_BOOTARGS_OFFSET + A51_CHUB_BOOTARGS_SIZE ||
++	    boot_len > A51_CHUB_BOOT_SIZE || !os_len ||
++	    os_len > A51_CHUB_IPC_OFFSET - A51_CHUB_OS_OFFSET)
++		return A51_CHUB_BAD_SIZE;
++	map = boot + A51_CHUB_BOOTARGS_OFFSET;
++	for (i = 0; i < sizeof(magic); i++)
++		if (map[i] != magic[i])
++			return A51_CHUB_BAD_FORMAT;
++	if (a51_chub_le32(map + 16) != A51_CHUB_IPC_VERSION)
++		return A51_CHUB_BAD_FORMAT;
++	for (i = 0; i < sizeof(windows) / sizeof(windows[0]); i++)
++		if (a51_chub_le32(map + 20 + 4 * i) != windows[i])
++			return A51_CHUB_BAD_FORMAT;
++	return A51_CHUB_OK;
++}
++
++/*
++ * Peek at the first pending packet in a stable IPC snapshot. Outputs are
++ * an offset within that snapshot and a bounded length. Generic IPC queues
++ * can hold a zero-length packet; SSP must reject it at the protocol layer.
++ * Live dequeue ordering and acknowledgement are transport responsibilities.
++ */
++static inline enum a51_chub_result
++a51_chub_peek_packet(const unsigned char *ipc, unsigned long ipc_len,
++		     enum a51_chub_direction direction,
++		     unsigned int *offset, unsigned int *length)
++{
++	unsigned int base, eq, dq, slot, size;
++
++	*offset = 0;
++	*length = 0;
++	if (ipc_len != A51_CHUB_IPC_SIZE)
++		return A51_CHUB_BAD_SIZE;
++	if (direction != A51_CHUB_C2A && direction != A51_CHUB_A2C)
++		return A51_CHUB_BAD_FORMAT;
++	base = direction * A51_CHUB_DATA_RING_SIZE;
++	eq = a51_chub_le32(ipc + base);
++	dq = a51_chub_le32(ipc + base + 4);
++	if (eq >= A51_CHUB_DATA_SLOTS || dq >= A51_CHUB_DATA_SLOTS)
++		return A51_CHUB_BAD_FORMAT;
++	if (eq == dq)
++		return A51_CHUB_EMPTY;
++	slot = base + A51_CHUB_DATA_CTRL_SIZE + dq * A51_CHUB_SLOT_SIZE;
++	size = a51_chub_le32(ipc + slot);
++	if (size > A51_CHUB_MAX_PACKET)
++		return A51_CHUB_BAD_SIZE;
++	*offset = slot + 4;
++	*length = size;
++	return A51_CHUB_OK;
++}
++
++#endif /* A51_CHUB_IPC_H */
 diff --git a/drivers/input/touchscreen/melfas_mss100.c b/drivers/input/touchscreen/melfas_mss100.c
 index 88ed1b2..ae9e12e 100644
 --- a/drivers/input/touchscreen/melfas_mss100.c
@@ -10899,7 +11061,7 @@ index 3bf12b4..e7693e2 100644
  	tristate "Exynos 9610 SCSC/WLBT Wi-Fi transport"
  	depends on ARCH_EXYNOS || COMPILE_TEST
 diff --git a/drivers/soc/samsung/exynos9610-g3d-pd.c b/drivers/soc/samsung/exynos9610-g3d-pd.c
-index dc16ebc..df4416d 100644
+index dc16ebc..bd89818 100644
 --- a/drivers/soc/samsung/exynos9610-g3d-pd.c
 +++ b/drivers/soc/samsung/exynos9610-g3d-pd.c
 @@ -27,9 +27,16 @@
@@ -10943,7 +11105,7 @@ index dc16ebc..df4416d 100644
  
  #define G3D_ON_MASK		0xfu
  #define G3D_OFF_QCH		0x2u
-@@ -279,6 +296,228 @@ static int g3d_pd_power_off(struct generic_pm_domain *genpd)
+@@ -279,6 +296,227 @@ static int g3d_pd_power_off(struct generic_pm_domain *genpd)
  	return ret;
  }
  
@@ -10972,7 +11134,7 @@ index dc16ebc..df4416d 100644
 +
 +#if IS_REACHABLE(CONFIG_EXYNOS_ACPM_PROTOCOL)
 +#define G3D_ACPM_DOMAIN_ID	4
-+#define G3D_ACPM_DVFS_CHANNEL	5
++#define G3D_ACPM_DVFS_CHANNEL	0
 +#define G3D_ACPM_FREQ_REQ	0
 +#define G3D_ACPM_FREQ_GET	1
 +#define G3D_HZ_PER_KHZ		1000UL
@@ -11005,9 +11167,8 @@ index dc16ebc..df4416d 100644
 +		.rxd = msg,
 +		.txlen = sizeof(msg),
 +		.rxlen = sizeof(msg),
++		/* Shared CAL command queue; use the normal ACPM sequence path. */
 +		.acpm_chan_id = G3D_ACPM_DVFS_CHANNEL,
-+		.single_slot_reply = true,
-+		.front_mode = ACPM_FRONT_VENDOR,
 +	};
 +	int ret;
 +
@@ -11035,7 +11196,7 @@ index dc16ebc..df4416d 100644
 +
 +	dvfs_np = of_parse_phandle(dev->of_node, "samsung,acpm-dvfs", 0);
 +	if (!dvfs_np ||
-+	    !of_device_is_compatible(dvfs_np, "samsung,exynos-acpm-dvfs") ||
++	    !of_device_is_compatible(dvfs_np, "samsung,exynos9611-acpm-dvfs-command") ||
 +	    of_property_read_u32(dvfs_np, "acpm-ipc-channel", &channel) ||
 +	    channel != G3D_ACPM_DVFS_CHANNEL)
 +		return -EINVAL;
@@ -11172,7 +11333,7 @@ index dc16ebc..df4416d 100644
  static int g3d_dump_show(struct seq_file *s, void *unused)
  {
  	static const struct {
-@@ -314,7 +553,9 @@ static int g3d_dump_show(struct seq_file *s, void *unused)
+@@ -314,7 +552,9 @@ static int g3d_dump_show(struct seq_file *s, void *unused)
  		u32 pll = readl_relaxed(cmu_g3d + CMU_G3D_PLL_CON0);
  
  		seq_printf(s, "cmu  PLL_CON0           0x0120 = 0x%08x (lock=%u enable=%u)\n",
@@ -11184,7 +11345,7 @@ index dc16ebc..df4416d 100644
  			   readl_relaxed(cmu_g3d + CMU_G3D_QCH_G3D));
  	} else {
 diff --git a/drivers/soc/samsung/exynos9610-wlbt.h b/drivers/soc/samsung/exynos9610-wlbt.h
-index b863893..8013756 100644
+index b863893..19938a8 100644
 --- a/drivers/soc/samsung/exynos9610-wlbt.h
 +++ b/drivers/soc/samsung/exynos9610-wlbt.h
 @@ -64,6 +64,7 @@
@@ -11378,7 +11539,7 @@ index b863893..8013756 100644
  	unsigned int n_sae_ind;
  	unsigned int n_mgmt_rx;
  	/* The peer logs what its own state machine does, and those events say why
-@@ -853,11 +927,26 @@ struct exynos_wlbt {
+@@ -853,11 +927,33 @@ struct exynos_wlbt {
  		u16 vif;
  	} fw_events[32];
  	unsigned int n_fw_event;
@@ -11395,6 +11556,13 @@ index b863893..8013756 100644
 +	int vif_del_result;
 +	struct completion vif_del_done;
 +	unsigned long connect_deadline;	/* sae_mutex */
++	/* Targeted status-53 retry state, protected by sae_mutex. */
++	u32 connect_akm;
++	u32 rejected_akm;
++	u8 rejected_bssid[ETH_ALEN];
++	u8 rejected_ssid[IEEE80211_MAX_SSID_LEN];
++	u8 rejected_ssid_len;
++	bool connect_report_ies;
 +	bool connect_sae;		/* selected AKM, including cached SAE */
 +	/* The drain owns the firmware association IEs until peer_work copies
 +	 * them under hip4_lock. They may include PMKIDs: never log the bytes.
@@ -11407,7 +11575,7 @@ index b863893..8013756 100644
  	bool connect_reported;		/* the peer answered the join */
  	u16 connect_status;		/* FAPI_RESULTCODE from MLME_CONNECT_IND */
  	/* Indications that need a reply, raised by the drain and answered by
-@@ -880,7 +969,7 @@ struct exynos_wlbt {
+@@ -880,7 +976,7 @@ struct exynos_wlbt {
  	 * queue bits are always 0 for a management frame.  Counting by one made
  	 * every frame claim a different queue in turn.
  	 */
@@ -11416,7 +11584,7 @@ index b863893..8013756 100644
  	bool peer_connect_cfm;		/* the peer took the join request */
  	bool connect_res_sent;
  	bool peer_connect_ind;
-@@ -907,13 +996,30 @@ struct exynos_wlbt {
+@@ -907,13 +1003,30 @@ struct exynos_wlbt {
  	u8 chain_probe[160];
  	u16 chain_probe_len;
  	u32 chain_probe_ref;
@@ -11452,7 +11620,7 @@ index b863893..8013756 100644
  	u32 peer_rxind_geom[4];		/* sig_bufsz, dat_bufsz, len, head */
  	u32 n_rxind;
  	struct wlbt_stream log;
-@@ -981,6 +1087,8 @@ extern const u32 wlbt_rom_patch[];
+@@ -981,6 +1094,8 @@ extern const u32 wlbt_rom_patch[];
  void wlbt_boot(struct exynos_wlbt *w);
  int wlbt_build_mxconf(struct exynos_wlbt *w);
  bool wlbt_channel_passive(u16 freq);
@@ -11461,7 +11629,7 @@ index b863893..8013756 100644
  void wlbt_debugfs_init(struct exynos_wlbt *w);
  int wlbt_download_mibs(struct exynos_wlbt *w);
  void wlbt_dram_bsses(struct exynos_wlbt *w, struct seq_file *s);
-@@ -994,6 +1102,13 @@ void wlbt_hip4_read_limits(struct exynos_wlbt *w);
+@@ -994,6 +1109,13 @@ void wlbt_hip4_read_limits(struct exynos_wlbt *w);
  int wlbt_hip4_send(struct exynos_wlbt *w, bool ctrl, const void *sig, size_t sig_len, const void *data, size_t data_len);
  void wlbt_hip4_state(struct exynos_wlbt *w);
  u32 wlbt_load_mib(struct exynos_wlbt *w);
@@ -11475,7 +11643,7 @@ index b863893..8013756 100644
  void wlbt_mib_send_slice(struct exynos_wlbt *w, const u8 *mib, size_t len);
  int wlbt_mlme_add_scan(struct exynos_wlbt *w, u16 scan_id, struct cfg80211_scan_request *req);
  int wlbt_power_down(struct exynos_wlbt *w);
-@@ -1014,11 +1129,6 @@ extern bool info_elements;
+@@ -1014,11 +1136,6 @@ extern bool info_elements;
  extern bool install_gtk;
  extern bool load_mib;
  extern uint log_module;
@@ -11487,7 +11655,7 @@ index b863893..8013756 100644
  extern bool mib_early;
  extern unsigned int mib_slice_max;
  extern bool prekey;
-@@ -1030,8 +1140,6 @@ extern bool rx_chain_probe;
+@@ -1030,8 +1147,6 @@ extern bool rx_chain_probe;
  extern bool rx_ind_off;
  extern bool rx_off;
  extern bool rx_ptr;
@@ -11496,7 +11664,7 @@ index b863893..8013756 100644
  extern bool scan_log;
  extern bool sec_ie_only;
  extern bool send_pmk;
-@@ -1062,7 +1170,10 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
+@@ -1062,7 +1177,10 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
  #define FAPI_MLME_SYNCHRONISED_RES	0x2205
  #define FAPI_MLME_SYNCHRONISED_IND	0x231b
  #define FAPI_AUTHENTICATIONTYPE_SAE	0x0003
@@ -11508,7 +11676,7 @@ index b863893..8013756 100644
  #define WLBT_CHIPID_PHYS	0x10000000
  #define WLBT_CHIPID_REV		0x10
  #define MIB_PSID_SUPPORTED_DATA_RATES	0x07f9
-@@ -1071,8 +1182,7 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
+@@ -1071,8 +1189,7 @@ extern struct ieee80211_channel wlbt_5ghz_channels[25];
  #define WLBT_SCAN_OVERLAP	1024
  #define WLBT_SCAN_SEEN		64
  #define WLBT_SCAN_IE_MAX	512
@@ -11518,7 +11686,7 @@ index b863893..8013756 100644
  #define WLBT_DEBUGFS_OPS(_write)					\
  	{								\
  		.owner = THIS_MODULE,					\
-@@ -1095,17 +1205,36 @@ struct exynos_wlbt *wlbt_from_netdev(struct net_device *ndev);
+@@ -1095,17 +1212,36 @@ struct exynos_wlbt *wlbt_from_netdev(struct net_device *ndev);
  extern bool eapol_mlme;
  extern bool fourway_1x;
  extern bool fourway_offload;
@@ -11890,7 +12058,7 @@ index e50b077..7d9a4ae 100644
  }
  
 diff --git a/drivers/soc/samsung/wlbt-hip4.c b/drivers/soc/samsung/wlbt-hip4.c
-index be3ba33..3cfcdbf 100644
+index be3ba33..38823fb 100644
 --- a/drivers/soc/samsung/wlbt-hip4.c
 +++ b/drivers/soc/samsung/wlbt-hip4.c
 @@ -179,7 +179,8 @@ static size_t wlbt_mbulk_frame(struct exynos_wlbt *w, u32 ref, u8 *dst,
@@ -12271,7 +12439,7 @@ index be3ba33..3cfcdbf 100644
 +	size_t len, off;
 +
 +	lockdep_assert_held(&w->hip4_lock);
-+	if (!READ_ONCE(w->connecting) || !READ_ONCE(w->connect_sae) ||
++	if (!READ_ONCE(w->connecting) || (!READ_ONCE(w->connect_report_ies) && !READ_ONCE(eapol_trace)) ||
 +	    !frame || !ies)
 +		return;
 +	if (wlbt_payload_copy(w, ref, frame, WLBT_SAE_RX_MAX, &len))
@@ -12679,7 +12847,7 @@ index be3ba33..3cfcdbf 100644
  			memcpy_fromio(&mb, w->dram + next, sizeof(mb));
  			chain[n_chain++] = next;
 diff --git a/drivers/soc/samsung/wlbt-mlme.c b/drivers/soc/samsung/wlbt-mlme.c
-index 3cf9141..5ed567d 100644
+index 3cf9141..419dc23 100644
 --- a/drivers/soc/samsung/wlbt-mlme.c
 +++ b/drivers/soc/samsung/wlbt-mlme.c
 @@ -2,219 +2,143 @@
@@ -13674,7 +13842,7 @@ index 3cf9141..5ed567d 100644
  static int wlbt_mlme_host_state(struct exynos_wlbt *w, u16 state)
  {
  	u8 sig[sizeof(struct wlbt_fapi_hdr) + 16];
-@@ -798,25 +826,122 @@ static int wlbt_mlme_host_state(struct exynos_wlbt *w, u16 state)
+@@ -798,35 +826,132 @@ static int wlbt_mlme_host_state(struct exynos_wlbt *w, u16 state)
  }
  
  /*
@@ -13686,10 +13854,20 @@ index 3cf9141..5ed567d 100644
   */
 -static int wlbt_mlme_set_country(struct exynos_wlbt *w, const char *alpha2)
 +void wlbt_reg_notifier(struct wiphy *wiphy, struct regulatory_request *request)
-+{
+ {
+-	u8 sig[sizeof(struct wlbt_fapi_hdr) + 14];
+-	struct wlbt_fapi_hdr hdr = { };
+-
+-	memset(sig, 0, sizeof(sig));
+-	put_unaligned_le16(0, sig + sizeof(hdr) + 0);	/* not tied to a vif */
+-	put_unaligned_le16((alpha2[0] << 8) | alpha2[1],
+-			   sig + sizeof(hdr) + 2);
 +	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
 +	unsigned long flags;
-+
+ 
+-	hdr.id = cpu_to_le16(FAPI_MLME_SET_COUNTRY_REQ);
+-	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
+-	memcpy(sig, &hdr, sizeof(hdr));
 +	/* Do not treat an AP's country IE as authority to reprogram firmware.
 +	 * cfg80211 still applies its own intersection to channel flags.
 +	 */
@@ -13718,32 +13896,31 @@ index 3cf9141..5ed567d 100644
 +	}
 +	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
 +}
-+
+ 
+-	return wlbt_hip4_send(w, true, sig, sizeof(hdr) + 14, NULL, 0);
 +void wlbt_reg_reset(struct exynos_wlbt *w)
 +{
 +	/* Caller holds w->lock; no country request can be in flight. Keep a
 +	 * timed-out request poisoned until module reload, even across debug reset.
 +	 */
 +	w->reg_applied = false;
-+}
-+
+ }
+ 
+-static int wlbt_vif_up(struct exynos_wlbt *w)
 +/* Called with w->lock held before scans/joins. Firmware's own country table
 + * is used (no unverified rule blob). Never change it mid-association.
 + */
 +static int wlbt_reg_sync(struct exynos_wlbt *w)
  {
--	u8 sig[sizeof(struct wlbt_fapi_hdr) + 14];
- 	struct wlbt_fapi_hdr hdr = { };
++	struct wlbt_fapi_hdr hdr = { };
 +	u8 sig[sizeof(hdr) + 14] = { };
 +	unsigned long flags;
 +	char alpha2[2];
 +	u16 dfs;
-+	int ret;
+ 	int ret;
  
--	memset(sig, 0, sizeof(sig));
--	put_unaligned_le16(0, sig + sizeof(hdr) + 0);	/* not tied to a vif */
--	put_unaligned_le16((alpha2[0] << 8) | alpha2[1],
--			   sig + sizeof(hdr) + 2);
+-	if (w->vif_created)
+-		return 0;
 +	lockdep_assert_held(&w->lock);
 +	spin_lock_irqsave(&w->scan_rep_lock, flags);
 +	if (w->scan_stopping || READ_ONCE(w->peer_dead) || w->reg_timed_out ||
@@ -13774,11 +13951,10 @@ index 3cf9141..5ed567d 100644
 +	w->reg_result = -EINPROGRESS;
 +	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
  
- 	hdr.id = cpu_to_le16(FAPI_MLME_SET_COUNTRY_REQ);
- 	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
- 	memcpy(sig, &hdr, sizeof(hdr));
--
--	return wlbt_hip4_send(w, true, sig, sizeof(hdr) + 14, NULL, 0);
+-	ret = wlbt_mlme_add_vif(w);
++	hdr.id = cpu_to_le16(FAPI_MLME_SET_COUNTRY_REQ);
++	hdr.sender_pid = cpu_to_le16(FAPI_SENDER_PID);
++	memcpy(sig, &hdr, sizeof(hdr));
 +	put_unaligned_le16((alpha2[0] << 8) | alpha2[1], sig + sizeof(hdr) + 2);
 +	put_unaligned_le16(dfs, sig + sizeof(hdr) + 4);
 +	ret = wlbt_hip4_send(w, true, sig, sizeof(sig), NULL, 0);
@@ -13805,9 +13981,19 @@ index 3cf9141..5ed567d 100644
 +out:
 +	spin_unlock_irqrestore(&w->scan_rep_lock, flags);
 +	return ret;
- }
- 
- static int wlbt_vif_up(struct exynos_wlbt *w)
++}
++
++static int wlbt_vif_up(struct exynos_wlbt *w)
++{
++	int ret;
++
++	if (w->vif_created)
++		return 0;
++
++	ret = wlbt_mlme_add_vif(w);
+ 	if (ret)
+ 		return ret;
+ 	/* The peer answers on its own thread; give it the moment it needs
 @@ -848,10 +973,6 @@ static int wlbt_vif_up(struct exynos_wlbt *w)
  		return ret;
  	msleep(30);
@@ -13920,17 +14106,18 @@ index 3cf9141..5ed567d 100644
  }
  
  /* MLME_SET_ACL with no entries: the station accepts its peer and nothing else. */
-@@ -1026,9 +1219,51 @@ static int wlbt_mlme_add_info_elements(struct exynos_wlbt *w, const u8 *ies,
+@@ -1026,9 +1219,147 @@ static int wlbt_mlme_add_info_elements(struct exynos_wlbt *w, const u8 *ies,
  	return wlbt_hip4_send(w, true, sig, sizeof(sig), ies, len);
  }
  
 +/* Validate a SAE RSNE and locate the optional PMKID list. Return the offset after RSN
 + * capabilities and the start of the optional group-management suite.
 + */
-+static int wlbt_rsn_layout(const u8 *rsn, size_t len, size_t *pmkid,
-+			   size_t *tail, size_t *num_pmkids)
++static int wlbt_rsn_layout_selected(const u8 *rsn, size_t len, u32 *selected,
++				    size_t *pmkid, size_t *tail, size_t *num_pmkids)
 +{
 +	size_t pos = 8, count;
++	u32 akm = 0;
 +	int i;
 +
 +	if (len < pos || get_unaligned_le16(rsn + 2) != 1)
@@ -13942,12 +14129,22 @@ index 3cf9141..5ed567d 100644
 +		pos += 2;
 +		if (!count || count > (len - pos) / 4)
 +			return -EINVAL;
-+		if (i == 1 && (count != 1 ||
-+			       get_unaligned_be32(rsn + pos) != WLAN_AKM_SUITE_SAE))
-+			return -EINVAL;
++		if (i == 1) {
++			if (count != 1)
++				return -EINVAL;
++			akm = get_unaligned_be32(rsn + pos);
++		}
 +		pos += count * 4;
 +	}
-+	if (len - pos < 2 || !(get_unaligned_le16(rsn + pos) & BIT(7)))
++	*selected = akm;
++	if (len == pos && akm != WLAN_AKM_SUITE_SAE) {
++		*pmkid = pos;
++		*tail = pos;
++		*num_pmkids = 0;
++		return 0;
++	}
++	if (len - pos < 2 ||
++	    (akm == WLAN_AKM_SUITE_SAE && !(get_unaligned_le16(rsn + pos) & BIT(7))))
 +		return -EINVAL;
 +	pos += 2;
 +	*pmkid = pos;
@@ -13966,27 +14163,121 @@ index 3cf9141..5ed567d 100644
 +	return len - pos == 0 || len - pos == 4 ? 0 : -EINVAL;
 +}
 +
++static int wlbt_rsn_layout_akm(const u8 *rsn, size_t len, u32 akm,
++			       size_t *pmkid, size_t *tail, size_t *num_pmkids)
++{
++	u32 selected;
++	int ret;
++
++	ret = wlbt_rsn_layout_selected(rsn, len, &selected, pmkid, tail, num_pmkids);
++	return ret ?: (selected == akm ? 0 : -EINVAL);
++}
++
++/* The nl80211 AKM list can include allowed alternatives. It isn't by
++ * itself evidence of the suite selected for this association. */
++static bool wlbt_crypto_allows_akm(const struct cfg80211_crypto_settings *crypto,
++				   u32 akm)
++{
++	unsigned int i;
++
++	if (!akm)
++		return false;
++	for (i = 0; i < crypto->n_akm_suites; i++)
++		if (crypto->akm_suites[i] == akm)
++			return true;
++	return false;
++}
++
++static int wlbt_rsn_layout(const u8 *rsn, size_t len, size_t *pmkid,
++			   size_t *tail, size_t *num_pmkids)
++{
++	return wlbt_rsn_layout_akm(rsn, len, WLAN_AKM_SUITE_SAE,
++				   pmkid, tail, num_pmkids);
++}
++
++/* Firmware consumes security IEs in CONNECT_REQ and uses this separate
++ * request for the association-only elements its vendor driver forwards. */
++static int wlbt_mlme_add_retry_info(struct exynos_wlbt *w,
++				    const u8 *ies, size_t len)
++{
++	static const u8 ids[] = {
++		WLAN_EID_INTERWORKING, WLAN_EID_EXTENSION, WLAN_EID_VENDOR_SPECIFIC,
++	};
++	const struct element *elem;
++	u8 extra[512];
++	size_t n = 0;
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(ids); i++) {
++		for_each_element(elem, ies, len) {
++			size_t bytes = elem->datalen + 2;
++
++			if (elem->id != ids[i])
++				continue;
++			if (bytes > sizeof(extra) - n)
++				return -EMSGSIZE;
++			memcpy(extra + n, elem, bytes);
++			n += bytes;
++		}
++		if (!for_each_element_completed(elem, ies, len))
++			return -EINVAL;
++	}
++	return wlbt_mlme_add_info_elements(w, extra, n);
++}
++
++static bool wlbt_pmkid_retry_matches(struct exynos_wlbt *w, const u8 *bssid,
++				     const u8 *ssid, size_t ssid_len, u32 akm)
++{
++	lockdep_assert_held(&w->sae_mutex);
++
++	return w->rejected_akm && w->rejected_akm == akm &&
++	       ssid_len == w->rejected_ssid_len &&
++	       ether_addr_equal(w->rejected_bssid, bssid) &&
++	       !memcmp(w->rejected_ssid, ssid, ssid_len);
++}
++
++static void wlbt_note_rejected_pmkid(struct exynos_wlbt *w)
++{
++	lockdep_assert_held(&w->sae_mutex);
++
++	if (!w->connect_akm)
++		return;
++	w->rejected_akm = w->connect_akm;
++	w->rejected_ssid_len = w->connect_ssid_len;
++	memcpy(w->rejected_ssid, w->connect_ssid, w->rejected_ssid_len);
++	ether_addr_copy(w->rejected_bssid, w->connect_bssid);
++}
++
  static int wlbt_mlme_connect(struct exynos_wlbt *w,
  			     const struct cfg80211_connect_params *sme,
 -			     const u8 *bssid, u16 freq)
-+			     const u8 *bssid, u16 freq, bool sae_security)
++			     const u8 *bssid, u16 freq, bool security_only)
  {
  	u8 sig[sizeof(struct wlbt_fapi_hdr) + 24];
  	u8 dat[2 + IEEE80211_MAX_SSID_LEN + 512];
-@@ -1061,7 +1296,7 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+@@ -1061,7 +1392,7 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
  		const u8 *ie = sme->ie;
  		size_t ie_len = sme->ie_len;
  
 -		if (sec_ie_only) {
-+		if (sec_ie_only || sae_security) {
++		if (sec_ie_only || security_only) {
  			const u8 *rsn = cfg80211_find_ie(WLAN_EID_RSN, ie, ie_len);
  
  			/*
-@@ -1082,56 +1317,23 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+@@ -1073,7 +1404,7 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
+ 			 * specific) do not reach a peer that may refuse them.
+ 			 */
+ 			ie = rsn;
+-			ie_len = rsn ? rsn[1] + 2 : 0;
++			ie_len = ie ? ie[1] + 2 : 0;
+ 		}
+ 
+ 		if (ie_len) {
+@@ -1082,56 +1413,23 @@ static int wlbt_mlme_connect(struct exynos_wlbt *w,
  			memcpy(dat + n, ie, ie_len);
  			n += ie_len;
  		}
-+		if (sae_security) {
++		if (security_only) {
 +			const u8 *rsnx = cfg80211_find_ie(WLAN_EID_RSNX,
 +							  sme->ie, sme->ie_len);
 +
@@ -14050,7 +14341,7 @@ index 3cf9141..5ed567d 100644
  	return wlbt_hip4_send(w, true, sig, sizeof(hdr) + 24, dat, n);
  }
  
-@@ -1146,15 +1348,53 @@ int wlbt_mlme_setkeys(struct exynos_wlbt *w, u16 key_id, u16 key_type,
+@@ -1146,15 +1444,53 @@ int wlbt_mlme_setkeys(struct exynos_wlbt *w, u16 key_id, u16 key_type,
  			     const u8 *address, u32 cipher, const u8 *key,
  			     size_t key_len, const u8 *seq, size_t seq_len);
  
@@ -14089,7 +14380,7 @@ index 3cf9141..5ed567d 100644
 -	cind = w->peer_connect_ind;
 +	cind = w->peer_connect_ind && w->connecting;
 +	sae = READ_ONCE(w->connect_sae);
-+	if (cind && sae) {
++	if (cind && (READ_ONCE(w->connect_report_ies) || READ_ONCE(eapol_trace))) {
 +		if (w->assoc_req_ies_len) {
 +			req_ies = kmemdup(w->assoc_req_ies, w->assoc_req_ies_len,
 +					   GFP_ATOMIC);
@@ -14106,7 +14397,28 @@ index 3cf9141..5ed567d 100644
  	cted = w->peer_connected_ind;
  	disc = w->peer_disconnected_ind;
  	status = w->connect_status;
-@@ -1175,14 +1415,41 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1166,6 +1502,20 @@ void wlbt_peer_work(struct work_struct *work)
+ 	w->peer_disconnected_ind = false;
+ 	spin_unlock_irqrestore(&w->hip4_lock, flags);
+ 
++	if (cind && READ_ONCE(eapol_trace)) {
++		size_t pmkid, tail, count;
++		int actual = -1;
++		u32 akm = READ_ONCE(w->connect_akm);
++		const u8 *rsn = req_ies ? cfg80211_find_ie(WLAN_EID_RSN, req_ies, req_len) : NULL;
++
++		if (rsn && akm &&
++		    !wlbt_rsn_layout_akm(rsn, rsn[1] + 2, akm, &pmkid, &tail, &count))
++			actual = count;
++		dev_info(w->dev,
++			 "EAPOL assoc akm=%#x result=%#x req_ie_len=%zu resp_ie_len=%zu assoc_pmkids=%d\n",
++			 akm, status, req_len, resp_len, actual);
++	}
++
+ 	/*
+ 	 * The peer asks once the connection is there, and its data path stays
+ 	 * shut until it is answered: without this the frames are taken off the
+@@ -1175,14 +1525,47 @@ void wlbt_peer_work(struct work_struct *work)
  	 */
  	wlbt_trace(w, "peer_work: connect_ind %d connected_ind %d disc %d status 0x%04x",
  		   cind, cted, disc, status);
@@ -14124,6 +14436,7 @@ index 3cf9141..5ed567d 100644
 +				wlbt_sae_reset(w, status != 0);
 +			if (status == FAPI_CONNECT_INVALID_PMKID) {
 +				cancel_delayed_work(&w->connect_work);
++				wlbt_note_rejected_pmkid(w);
 +				wlbt_clear_connect_pmk(w);
 +				WRITE_ONCE(w->port_authorized, false);
 +				wlbt_retire_rejected_vif(w);
@@ -14131,6 +14444,11 @@ index 3cf9141..5ed567d 100644
 +				   w->vif_created) {
 +				wlbt_mlme_del_vif(w);
 +				w->vif_created = false;
++			}
++			if (!status && wlbt_pmkid_retry_matches(w, w->connect_bssid,
++							 w->connect_ssid, w->connect_ssid_len,
++							 w->connect_akm)) {
++				w->rejected_akm = 0;
 +			}
 +			WRITE_ONCE(w->connecting, false);
 +		}
@@ -14150,7 +14468,7 @@ index 3cf9141..5ed567d 100644
  
  		if (!connect_res_late) {
  			wlbt_mlme_connect_res(w);
-@@ -1192,21 +1459,19 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1192,21 +1575,22 @@ void wlbt_peer_work(struct work_struct *work)
  
  	if (cind) {
  		if (status) {
@@ -14171,9 +14489,12 @@ index 3cf9141..5ed567d 100644
 -			return;
 +			wlbt_clear_connect_pmk(w);
 +			netif_carrier_off(w->netdev);
-+			if (sae || status == FAPI_CONNECT_INVALID_PMKID)
++			if (READ_ONCE(w->connect_report_ies) &&
++			    (sae || status == FAPI_CONNECT_INVALID_PMKID))
 +				wlbt_connect_failure(w, status, req_ies, req_len,
 +						     resp_ies, resp_len);
++			else if (status == FAPI_CONNECT_INVALID_PMKID)
++				wlbt_connect_failure(w, status, NULL, 0, NULL, 0);
 +			else
 +				cfg80211_connect_result(w->netdev, w->connect_bssid,
 +							 NULL, 0, NULL, 0,
@@ -14183,7 +14504,7 @@ index 3cf9141..5ed567d 100644
  		}
  
  		/*
-@@ -1222,26 +1487,28 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1222,26 +1606,30 @@ void wlbt_peer_work(struct work_struct *work)
  		 * the handshake never starts.
  		 */
  		w->connected = true;
@@ -14191,17 +14512,18 @@ index 3cf9141..5ed567d 100644
 -			w->connecting = false;
 -			netif_carrier_on(w->netdev);
 -			dev_info(w->dev, "connect: connected to %pM\n", w->connect_bssid);
--			cfg80211_connect_result(w->netdev, w->connect_bssid, NULL, 0,
--						NULL, 0, WLAN_STATUS_SUCCESS, GFP_KERNEL);
--		}
 +		wlbt_station_link_up(w);
 +		netif_carrier_on(w->netdev);
 +		dev_info(w->dev, "connect: connected to %pM\n", w->connect_bssid);
-+		if (sae && READ_ONCE(eapol_trace))
-+			dev_info(w->dev, "EAPOL SAE assoc req_ie_len=%zu resp_ie_len=%zu\n",
-+				 req_len, resp_len);
-+		cfg80211_connect_result(w->netdev, w->connect_bssid, req_ies, req_len,
-+					 resp_ies, resp_len, WLAN_STATUS_SUCCESS, GFP_KERNEL);
++		if (READ_ONCE(w->connect_report_ies))
++			cfg80211_connect_result(w->netdev, w->connect_bssid, req_ies,
++						 req_len, resp_ies, resp_len,
++						 WLAN_STATUS_SUCCESS, GFP_KERNEL);
++		else
+ 			cfg80211_connect_result(w->netdev, w->connect_bssid, NULL, 0,
+-						NULL, 0, WLAN_STATUS_SUCCESS, GFP_KERNEL);
+-		}
++						 NULL, 0, WLAN_STATUS_SUCCESS, GFP_KERNEL);
  
  		wlbt_trace(w, "peer_work: setting packet filter");
 -		wlbt_mlme_set_packet_filter(w);
@@ -14223,7 +14545,7 @@ index 3cf9141..5ed567d 100644
  		wlbt_mlme_connected_res(w, aid);
  		netif_carrier_on(w->netdev);
  	}
-@@ -1258,12 +1525,11 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1258,12 +1646,11 @@ void wlbt_peer_work(struct work_struct *work)
  		 * made was refused as busy - which its log reports as the driver
  		 * failing to associate, not as a handshake that timed out.
  		 */
@@ -14241,7 +14563,7 @@ index 3cf9141..5ed567d 100644
  		w->connected = false;
  		w->connecting = false;
  		netif_carrier_off(w->netdev);
-@@ -1279,28 +1545,46 @@ void wlbt_peer_work(struct work_struct *work)
+@@ -1279,28 +1666,46 @@ void wlbt_peer_work(struct work_struct *work)
  						WLAN_STATUS_UNSPECIFIED_FAILURE,
  						GFP_KERNEL);
  	}
@@ -14297,20 +14619,21 @@ index 3cf9141..5ed567d 100644
  
  	if (w->connect_reported && !w->connect_status) {
  		dev_info(w->dev, "connect: associated with %pM\n",
-@@ -1322,14 +1606,41 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1322,14 +1727,55 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  			    struct cfg80211_connect_params *sme)
  {
  	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
 -
 -	if (w->peer_dead)
 -		return -EIO;
-+	const u8 *rsn = NULL;
++	const u8 *rsn;
++	bool normalized = false, rsn_valid;
 +	bool sae_auth = sme->auth_type == NL80211_AUTHTYPE_SAE;
-+	bool sae_security = sme->crypto.n_akm_suites == 1 &&
-+			    sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE;
++	u32 akm = 0;
++	bool sae_security;
  	struct cfg80211_bss *bss;
 +	unsigned long flags;
-+	size_t pmkid, tail, num_pmkids = 0;
++	size_t pmkid, tail, rsn_len, num_pmkids = 0;
  	u8 bssid[ETH_ALEN];
 -	u16 freq = 2437;
 +	u16 freq = 0;
@@ -14319,6 +14642,21 @@ index 3cf9141..5ed567d 100644
  
 +	if (READ_ONCE(w->peer_dead) || READ_ONCE(w->vif_recovery_blocked))
 +		return -EIO;
++	rsn = cfg80211_find_ie(WLAN_EID_RSN, sme->ie, sme->ie_len);
++	rsn_len = rsn ? rsn[1] + 2 : 0;
++	rsn_valid = rsn &&
++		    !wlbt_rsn_layout_selected(rsn, rsn_len, &akm, &pmkid, &tail, &num_pmkids) &&
++		    wlbt_crypto_allows_akm(&sme->crypto, akm);
++	if (!rsn_valid) {
++		/* Do not silently route an invalid, explicitly selected SAE
++		 * request through the non-SAE path. */
++		if (sae_auth || akm == WLAN_AKM_SUITE_SAE ||
++		    (sme->crypto.n_akm_suites == 1 &&
++		     sme->crypto.akm_suites[0] == WLAN_AKM_SUITE_SAE))
++			return -EINVAL;
++		akm = 0;
++	}
++	sae_security = akm == WLAN_AKM_SUITE_SAE;
 +	if (sae_auth && !sae_security)
 +		return -EINVAL;
 +	if (sae_security) {
@@ -14328,9 +14666,7 @@ index 3cf9141..5ed567d 100644
 +		if (!sme->privacy || sme->mfp != NL80211_MFP_REQUIRED ||
 +		    prekey || fourway_offload || fourway_1x)
 +			return -EINVAL;
-+		rsn = cfg80211_find_ie(WLAN_EID_RSN, sme->ie, sme->ie_len);
-+		if (!rsn || sme->ie_len > sizeof(w->sae_assoc_ies) ||
-+		    wlbt_rsn_layout(rsn, rsn[1] + 2, &pmkid, &tail, &num_pmkids))
++		if (sme->ie_len > sizeof(w->sae_assoc_ies))
 +			return -EINVAL;
 +		/* The supplicant can explicitly use open-system authentication
 +		 * for a cached SAE PMK. Never substitute it for fresh SAE.
@@ -14343,7 +14679,7 @@ index 3cf9141..5ed567d 100644
  	/* cfg80211 can refuse a connect before this op is reached, and then the
  	 * only trace of it is the supplicant complaining that the driver failed
  	 * to associate: say whether the request arrived at all.
-@@ -1337,11 +1648,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1337,11 +1783,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  	dev_info(w->dev, "connect: request for \"%.*s\" (connected %d connecting %d)\n",
  		 (int)sme->ssid_len, sme->ssid, w->connected, w->connecting);
  
@@ -14355,7 +14691,7 @@ index 3cf9141..5ed567d 100644
  
  	if (!w->hip4_control)
  		return -EIO;
-@@ -1353,28 +1659,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1353,28 +1794,6 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  		return -EBUSY;
  	}
  
@@ -14384,7 +14720,7 @@ index 3cf9141..5ed567d 100644
  	if (sme->channel && sme->channel->center_freq)
  		freq = sme->channel->center_freq;
  
-@@ -1383,10 +1667,10 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1383,10 +1802,10 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  	 * not, the one the scan found is used, which is what "iw connect" and
  	 * the supplicant's first attempt rely on.
  	 */
@@ -14397,10 +14733,17 @@ index 3cf9141..5ed567d 100644
  				       sme->ssid_len, IEEE80211_BSS_TYPE_ESS,
  				       IEEE80211_PRIVACY_ANY);
  		if (!bss) {
-@@ -1400,7 +1684,43 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1400,7 +1819,50 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  		cfg80211_put_bss(wiphy, bss);
  	}
  
++	mutex_lock(&w->sae_mutex);
++	if ((sae_security || akm == WLAN_AKM_SUITE_PSK ||
++	     akm == WLAN_AKM_SUITE_PSK_SHA256) && rsn_valid)
++		normalized = wlbt_pmkid_retry_matches(w, bssid, sme->ssid,
++						      sme->ssid_len, akm);
++	mutex_unlock(&w->sae_mutex);
++
 +	channel = ieee80211_get_channel(wiphy, freq);
 +	if (!channel || (channel->flags & IEEE80211_CHAN_DISABLED))
 +		return -EINVAL;
@@ -14441,7 +14784,17 @@ index 3cf9141..5ed567d 100644
  
  	dev_info(w->dev, "connect: %pM freq %u auth %u ssid \"%.*s\" ies %zu\n",
  		 bssid, freq, sme->auth_type, (int)sme->ssid_len, sme->ssid,
-@@ -1441,13 +1761,45 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1425,7 +1887,8 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
+ 	w->peer_connect_cfm = false;
+ 
+ 	if (info_elements) {
+-		ret = wlbt_mlme_add_info_elements(w, sme->ie, sme->ie_len);
++		ret = normalized ? wlbt_mlme_add_retry_info(w, sme->ie, sme->ie_len) :
++				   wlbt_mlme_add_info_elements(w, sme->ie, sme->ie_len);
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -1441,13 +1904,49 @@ static int wlbt_cfg_connect(struct wiphy *wiphy, struct net_device *ndev,
  
  	wlbt_trace(w, "connect: request for \"%.*s\" auth %u",
  		   (int)sme->ssid_len, sme->ssid, sme->auth_type);
@@ -14459,6 +14812,11 @@ index 3cf9141..5ed567d 100644
 +		memcpy(w->connect_pmk, sme->crypto.psk, WLAN_PMK_LEN);
 +		w->connect_pmk_len = WLAN_PMK_LEN;
 +	}
++	w->connect_akm = akm;
+ 
+-	w->connecting = true;
+-	schedule_delayed_work(&w->connect_work, msecs_to_jiffies(10000));
+-	return 0;
 +	spin_lock_irqsave(&w->hip4_lock, flags);
 +	w->assoc_req_ies_len = 0;
 +	w->assoc_resp_ies_len = 0;
@@ -14469,12 +14827,14 @@ index 3cf9141..5ed567d 100644
 +		w->vif_retiring = false;
 +	}
 +	WRITE_ONCE(w->connect_sae, sae_security);
++	WRITE_ONCE(w->connect_report_ies, sae_security || normalized);
 +	WRITE_ONCE(w->connecting, true);
 +	spin_unlock_irqrestore(&w->hip4_lock, flags);
-+	if (sae_security && READ_ONCE(eapol_trace))
-+		dev_info(w->dev, "EAPOL SAE join external_auth=%d cached_pmkids=%zu\n",
-+			 sae_auth, num_pmkids);
-+	ret = wlbt_mlme_connect(w, sme, bssid, freq, sae_security);
++	if (READ_ONCE(eapol_trace))
++		dev_info(w->dev,
++			 "EAPOL join akm=%#x external_auth=%d input_pmkids=%d normalized=%d\n",
++			 akm, sae_auth, rsn_valid ? (int)num_pmkids : -1, normalized);
++	ret = wlbt_mlme_connect(w, sme, bssid, freq, sae_security || normalized);
 +	if (ret) {
 +		w->connecting = false;
 +		wlbt_clear_connect_pmk(w);
@@ -14485,15 +14845,12 @@ index 3cf9141..5ed567d 100644
 +				 msecs_to_jiffies(WLBT_CONNECT_TIMEOUT_MS));
 +	}
 +	mutex_unlock(&w->sae_mutex);
- 
--	w->connecting = true;
--	schedule_delayed_work(&w->connect_work, msecs_to_jiffies(10000));
--	return 0;
++
 +	return ret;
  }
  
  /*
-@@ -1496,10 +1848,23 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1496,10 +1995,23 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
  	struct exynos_wlbt *w = wlbt_from_wiphy(wiphy);
  	bool was_connected = w->connected;
  
@@ -14518,7 +14875,7 @@ index 3cf9141..5ed567d 100644
  		wlbt_mlme_disconnect(w, w->connect_bssid,
  				     reason_code ? reason_code : 3);
  		dev_info(w->dev, "disconnect: left %pM, reason %u\n",
-@@ -1510,13 +1875,14 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
+@@ -1510,13 +2022,14 @@ static int wlbt_cfg_disconnect(struct wiphy *wiphy, struct net_device *ndev,
  	 * The peer keeps the interface's own state across a disconnect, so drop
  	 * it here and let the next join create it again.
  	 */
@@ -14539,7 +14896,7 @@ index 3cf9141..5ed567d 100644
  
  	w->connecting = false;
  	w->connected = false;
-@@ -1760,146 +2126,166 @@ static int wlbt_cfg_set_default_key(struct wiphy *wiphy, struct net_device *ndev
+@@ -1760,146 +2273,166 @@ static int wlbt_cfg_set_default_key(struct wiphy *wiphy, struct net_device *ndev
  	return 0;
  }
  
@@ -14689,7 +15046,10 @@ index 3cf9141..5ed567d 100644
 +	mutex_unlock(&w->sae_mutex);
 +	return ret;
 +}
-+
+ 
+-	if (!params->dont_wait_for_ack)
+-		cfg80211_mgmt_tx_status(wdev, *cookie, params->buf, params->len,
+-					true, GFP_ATOMIC);
 +/* The firmware builds the association request after SYNCHRONISED_RES.
 + * Match the vendor PMKSA path: install the newly derived PMKID in its
 + * association RSNE first; do not hand the driver a password or PMK.
@@ -14710,9 +15070,7 @@ index 3cf9141..5ed567d 100644
 +	suffix = w->sae_assoc_ies_len - prefix - len;
 +	ie = ies + prefix;
  
--	if (!params->dont_wait_for_ack)
--		cfg80211_mgmt_tx_status(wdev, *cookie, params->buf, params->len,
--					true, GFP_ATOMIC);
+-	return 0;
 +	if (wlbt_rsn_layout(rsn, len, &pos, &tail, &count))
 +		return -EINVAL;
 +	if (pos + 2 + WLAN_PMKID_LEN + len - tail > 257)
@@ -14728,8 +15086,7 @@ index 3cf9141..5ed567d 100644
 +	memcpy(ie + pos, rsn + len, suffix);
 +	return wlbt_mlme_add_info_elements(w, ies, prefix + pos + suffix);
 +}
- 
--	return 0;
++
 +static int wlbt_cfg_set_pmksa(struct wiphy *wiphy, struct net_device *ndev,
 +			      struct cfg80211_pmksa *pmksa)
 +{
@@ -14824,7 +15181,7 @@ index 3cf9141..5ed567d 100644
  }
  
  /*
-@@ -1912,15 +2298,525 @@ const struct ieee80211_txrx_stypes
+@@ -1912,15 +2445,525 @@ const struct ieee80211_txrx_stypes
  wlbt_mgmt_stypes[NUM_NL80211_IFTYPES] = {
  	[NL80211_IFTYPE_STATION] = {
  		.tx = BIT(IEEE80211_STYPE_AUTH >> 4) |
@@ -15352,7 +15709,7 @@ index 3cf9141..5ed567d 100644
  	.connect = wlbt_cfg_connect,
  	.disconnect = wlbt_cfg_disconnect,
  	.add_key = wlbt_cfg_add_key,
-@@ -1930,6 +2826,7 @@ const struct cfg80211_ops wlbt_cfg80211_ops = {
+@@ -1930,6 +2973,7 @@ const struct cfg80211_ops wlbt_cfg80211_ops = {
  	.del_pmk = wlbt_cfg_del_pmk,
  	.mgmt_tx = wlbt_cfg_mgmt_tx,
  	.external_auth = wlbt_cfg_external_auth,
@@ -15361,7 +15718,7 @@ index 3cf9141..5ed567d 100644
  
  /*
 diff --git a/drivers/soc/samsung/wlbt-net.c b/drivers/soc/samsung/wlbt-net.c
-index 33a86f1..4c82dd1 100644
+index 33a86f1..36b4254 100644
 --- a/drivers/soc/samsung/wlbt-net.c
 +++ b/drivers/soc/samsung/wlbt-net.c
 @@ -1,6 +1,58 @@
@@ -15477,7 +15834,7 @@ index 33a86f1..4c82dd1 100644
  	put_unaligned_le16(FAPI_PRIORITY_CONTENTION, sig + sizeof(hdr) + 4);
  	put_unaligned_le16(1, sig + sizeof(hdr) + 6);		/* peer index */
  	put_unaligned_le16(FAPI_DATAUNIT_IEEE802_3, sig + sizeof(hdr) + 8);
-@@ -178,16 +246,47 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -178,16 +246,51 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	struct wireless_dev *wdev;
  	struct net_device *ndev;
  	struct wiphy *wiphy;
@@ -15503,14 +15860,18 @@ index 33a86f1..4c82dd1 100644
 +			if (!w->sae_q[i])
 +				return -ENOMEM;
 +		}
-+		w->sae_sync_frame = devm_kmalloc(w->dev, WLBT_SAE_RX_MAX, GFP_KERNEL);
 +		w->sae_rx = devm_kmalloc(w->dev, WLBT_SAE_RX_MAX, GFP_KERNEL);
-+		w->assoc_req_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
-+		w->assoc_resp_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
-+		if (!w->sae_sync_frame || !w->sae_rx ||
-+		    !w->assoc_req_ies || !w->assoc_resp_ies)
++		if (!w->sae_rx)
 +			return -ENOMEM;
 +	}
++	/* Association reporting can also be needed for a targeted PSK retry. */
++	w->sae_sync_frame = devm_kmalloc(w->dev, WLBT_SAE_RX_MAX, GFP_KERNEL);
++	if (!w->sae_sync_frame)
++		return -ENOMEM;
++	w->assoc_req_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
++	w->assoc_resp_ies = devm_kmalloc(w->dev, WLBT_ASSOC_IE_MAX, GFP_KERNEL);
++	if (!w->assoc_req_ies || !w->assoc_resp_ies)
++		return -ENOMEM;
 +	atomic_set(&w->host_tag, 0);
 +
  	wiphy = wiphy_new(&wlbt_cfg80211_ops, sizeof(struct exynos_wlbt *));
@@ -15526,7 +15887,7 @@ index 33a86f1..4c82dd1 100644
  	wiphy->max_scan_ssids = 1;
  	/* A supplicant that attaches IEs to its scan request gets -EINVAL from
  	 * cfg80211 when this is left at zero, which looks like a driver that
-@@ -203,17 +302,7 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -203,17 +306,7 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	 */
  	wiphy->flags |= WIPHY_FLAG_CONTROL_PORT_PROTOCOL;
  
@@ -15545,7 +15906,7 @@ index 33a86f1..4c82dd1 100644
  	if (sae_support)
  		wiphy->features |= NL80211_FEATURE_SAE;
  	/*
-@@ -230,6 +319,21 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -230,6 +323,21 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  				      NL80211_EXT_FEATURE_4WAY_HANDSHAKE_STA_1X);
  	wiphy->mgmt_stypes = wlbt_mgmt_stypes;
  
@@ -15567,7 +15928,7 @@ index 33a86f1..4c82dd1 100644
  	ret = wiphy_register(wiphy);
  	if (ret)
  		goto err_free;
-@@ -253,37 +357,41 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
+@@ -253,37 +361,41 @@ int wlbt_register_wiphy(struct exynos_wlbt *w)
  	 * is created outside RTNL and the add never reaches userspace in a shape
  	 * NetworkManager accepts.
  	 */
@@ -15623,7 +15984,7 @@ index 33a86f1..4c82dd1 100644
  	wiphy_free(wiphy);
  	return ret;
  }
-@@ -293,16 +401,13 @@ void wlbt_unregister_wiphy(struct exynos_wlbt *w)
+@@ -293,16 +405,13 @@ void wlbt_unregister_wiphy(struct exynos_wlbt *w)
  	if (!w->wiphy)
  		return;
  

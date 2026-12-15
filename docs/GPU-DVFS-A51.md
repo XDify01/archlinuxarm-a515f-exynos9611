@@ -26,8 +26,8 @@ The pinned Samsung vendor tree (23f87fb36310eee5e8ec5e27a3a0cd089209cbb4) suppli
   selector through the existing read-only ACPM PMIC operation, not electrical
   measurements.
 
-The driver first checks channel 5's AP-visible descriptor, the attached
-DVFS plugin, and the G3D frequency/voltage map. It reads only aligned words in
+The driver first checks the AP-visible command queue on channel 0, the
+attached DVFS plugin, and the G3D frequency/voltage map. It reads only aligned words in
 the known AP-readable SRAM windows and takes two matching map snapshots. No
 mailbox command is sent if the descriptor or map is unsupported, malformed,
 missing, unstable, or does not contain the current PLL rate. This uses the
@@ -36,22 +36,33 @@ and the 24-byte map header array for G3D domain index 4 (`cal-if/fvmap.{c,h}`).
 It does not read or load plugin code.
 
 Passing the metadata checks does not establish that firmware answers on
-channel 5. The driver then sends the existing single read-only frequency query,
-with no retries or alternate doorbell/index mode. Its reply still has to match
+the command queue. The driver sends one read-only frequency query through
+the shared ACPM queue, with no retries or alternate doorbell/index mode. Its reply still has to match
 the locked PLL and a board OPP. A posted command is not proof of a transition:
 at runtime the physical clock has to settle at the requested rate. A failed
 transition latches off further requests. The power-domain lock serializes CMU
 reads with power transitions; governor polling doesn't extend runtime
 autosuspend. No full system suspend is implied.
 
-On the two previous test boots the fixed probe ordering reached ACPM, but
-the channel was silent: the AP TX slot changed, the RX slot stayed zero,
-and the 100 ms wait returned `-ETIME` (`-62`). Those logs showed only the
-first eight bytes of a 16-byte slot, so they could not show the opcode in
-word 2. The channel 5 diagnostic now prints all four words. The later
-`exynos-acpm-dvfs ... channel 5` banner is not a firmware reply: the mainline
-child only registers host-side helpers. No firmware load, clock or rail
-write was added to address this timeout.
+Earlier boots incorrectly sent requests on channel 5. In the pinned
+vendor source, `clk-exynos9610.c` passes the clock-controller node to
+`cal_if_init()`; `cal-if.c` supplies it to `exynos_acpm_set_device()`; and
+`cal-if/acpm_dvfs.c` requests its `acpm-ipc-channel=<0>` for DVFS commands.
+The separate `acpm_dvfs` node at channel 5 registers only its MIF QoS
+notification callback. The observed channel 5 owner 4 and single-slot
+descriptor do not qualify it as a DVFS command channel. A previous timeout
+on channel 5 is not evidence that channel 0 is unresponsive. The existing
+Linux `exynos-acpm-dvfs` module may still bind the legacy channel 5 child
+and print its banner. Probe only registers diagnostic files; it sends no
+frequency request. Do not read its `dump` or write its `set` debugfs file
+during this test: those manual paths still issue legacy channel 5 requests.
+Normal CPU frequency control stays on its AP clock/PMIC path.
+
+Channel 0 was observed as a 15-slot, 16-byte, polled queue. The driver still
+requires a live descriptor owned by the DVFS plugin, matching the expected
+mailbox bit and polled queue layout, before using it. Shared ACPM queue
+arbitration and sequence handling are unchanged. The new route is
+source-supported but has not yet been boot-verified.
 
 With DVFS enabled, a GPU probe that runs before the ACPM provider binds is
 retried by the driver core. No firmware frequency query is sent while waiting.
@@ -71,7 +82,7 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
    ```sh
    uname -r
    cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs
-   sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout|deferred probe|ch5'
+   sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout|deferred probe|ch0'
    ls -d /sys/class/devfreq/*11500000.gpu*
    ```
    The module parameter should print `Y`. This means the driver is enabled to
@@ -86,13 +97,15 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
    result:
 
    - **`no query`:** the metadata check refused to send anything to channel
-     5. Save the lines, verify the desktop renders at the boot clock, and
+     0. Save the lines, verify the desktop renders at the boot clock, and
      stop. Do not write to the ACPM debugfs command interfaces.
    - **`checking one firmware reply`, then `unavailable (-62)`:** the
      metadata was consistent, but there is still no confirmed firmware
-     reply. Save the channel 5 slot and timeout lines and stop with fixed
-     graphics. Do not try a raw doorbell, change queue indices, or retry the
-     command manually.
+     reply. Save the channel 0 descriptor and timeout lines and stop with
+     fixed graphics. Do not try a raw doorbell, change queue indices, or
+     retry the command manually. If your existing boot setup lets you add
+     an argument, `exynos_acpm.dump_chan=0` can capture full command slots;
+     this is optional and does not enable requests.
    - **`G3D ACPM DVFS verified` plus a GPU devfreq node:** firmware and PLL
      readback agreed and a board OPP matched. Only then do the rate checks
      below.

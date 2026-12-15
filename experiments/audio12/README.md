@@ -13,34 +13,50 @@ The observed inherited 1,179,648,040 Hz PLL and 49,152,001 Hz AUDIF
 configuration do not prove that the vendor launch state is in effect: the
 vendor cold path explicitly requests 24,576,000 Hz AUDIF.
 
+## What changed after the phone run
+
+The first Audio12 boot correctly refused to send a packet. The reported
+`ch5 owner=4` was not proof that a DVFS command should be sent there.
+Pinned Samsung source makes the routing distinction:
+
+- The `samsung,exynos-acpm-dvfs` DT node with channel 5 is attached to
+  `acpm_noti_mif_callback()` in `acpm_dvfs_probe()`. That callback accepts
+  firmware-to-AP memory-throughput QoS notifications.
+- `exynos_acpm_get_rate()` instead uses the command channel initialized from
+  the clock controller's DT node. The vendor `clk-exynos9610.c` passes that
+  node into CAL, `cal-if.c` forwards it to `exynos_acpm_set_device()`, and
+  the pinned Exynos9610 DTS gives that clock controller channel **0**.
+  The separate `dvfs-command` endpoint in this builder records that route.
+
+The corrected Audio12 uses that command endpoint only. It does not relabel
+channel 5, guess the meaning of owner 4, or use the old physical ch5 IRQ
+or single-slot logic to read from the new channel.
+
 ## What the optional query does
 
-- The Audio12 test kernel leaves local CPU clock control enabled; it
-  disables the normal ACPM CPU/GPU DVFS clients and reserves channel 5 for
-  this experiment on the A51. A deliberate read of the root-only
-  `a51_audio12_aud_gear` file can attempt only one request per boot. Probing
-  creates the files but never issues the command.
-- It checks the A51 board, AP channel ownership and exact bounded shared
-  memory, known CPU-off PMU guard, attached vendor DVFS plugin, the AUD OPP
-  map and the advertised boot point. Under the existing TX lock it requires
-  an idle single-slot channel, empty sequence bitmap and no pending
-  doorbell. It sends the pinned vendor payload `{8, 0, 1, 0}` with the
-  normal sequence tag and waits up to the existing 100 ms response poll.
-- A result requires physical channel 5's raw pending bit or a new IRQ
-  epoch recorded before the hard IRQ clears that bit. It also requires
-  two matching RX reads that differ from the pre-TX slot, the matching
-  sequence and echoed domain/opcode, unchanged PMU and AUD map, and a returned rate
-  present in that map. A timeout/rejected reply stays a blocker even if the
-  TX slot contains the desired request. This intentionally does not retry,
-  treat cached RX as a reply, or acknowledge an unrelated message. It may
-  reject a response that fails to echo the required evidence; report its
-  status, IRQ epoch delta, and raw words rather than weakening the check.
-  The IRQ capture is specific to this overlay; it does not rely on a
-  virtual mailbox client's completion or change how the IRQ is acknowledged.
-- Even a verified `live-gear-observed` result is only a gear, not a measured
-  voltage, a rail ownership proof, or a qualified transition. The printed
-  voltage is explicitly from the table. PMIC BUCK4 in the separate readout
-  is VDD_INT, not a proven DSP supply.
+- No command runs on normal boot, or when the Audio12 files are opened only
+  for passive clock reports. The separate Audio12 test kernel keeps local
+  CPU clock control, disables the ordinary CPU/GPU ACPM DVFS clients, and
+  reserves the channel-0 command ring **only in that experimental BOOT**.
+  One explicit read of `a51_audio12_aud_gear` can attempt one request per boot.
+- Before transmitting, it validates the exact command endpoint, AP channel
+  count, bounded and distinct ring addresses, expected owner/plugin 1,
+  polled queue geometry (15 × 16-byte entries), known CPU-off guard, and
+  attached, stable AUD OPP table. Channel-0 ownership is still a device
+  precondition, not inferred merely from channel number or the earlier ch5
+  log. Under the TX mutex it requires both rings idle, no pending response,
+  and an empty sequence bitmap.
+- Sends only the pinned vendor `{8, 0, 1, 0}` request with an allocated
+  sequence; the existing 100 ms poll is the wait limit. A reply requires
+  TX consumption, one fresh RX producer-index advance, unchanged RX
+  consumer index, two identical reads of a slot changed from pre-send,
+  and the expected sequence/domain, opcode and a nonzero rate. A raw
+  interrupt without ring progress is not a reply. No cleanup drains an
+  unexpected message; a failure or disagreement is final for that boot.
+- The returned rate must also match an unchanged AUD table row and unchanged
+  PMU guard before showing `live-gear-observed`. Even then the reported
+  voltage is from the table, not a measured or verified active DSP rail.
+  The separate BUCK4/VDD_INT readout is contextual only.
 
 ## If you want the live query result
 
@@ -70,9 +86,11 @@ sudo cat /sys/kernel/debug/acpm/a51_audio_clock_state > /tmp/audio12-clock.txt
 sudo cat /sys/kernel/debug/acpm/a51_audio12_aud_gear > /tmp/audio12-gear.txt
 ```
 
-Report both files. If the gear read says `transport-unverified` with
-`error=-62`, the plugin still did not deliver a qualified reply on this
-channel; do not repeat or request a clock change. Subsequent reads return
+Report both files if you choose to run it. Confirm `command_channel=0`.
+`unsupported-dvfs-channel` or `unsupported-dvfs-dt` means no command
+was sent. `transport-unverified` with `error=-62` means the command
+ring did not produce a qualified reply; do not repeat or request a
+clock change. Subsequent reads return
 the cached result. If the power guard refuses or the file is missing,
 check the release/debugfs and stop. The same BOOT supports the separately
 invoked `a51_audio_vdd_int` readout from Audio11 if you want shared-rail

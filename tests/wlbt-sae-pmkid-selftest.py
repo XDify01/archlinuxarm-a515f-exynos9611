@@ -12,12 +12,14 @@ import tempfile
 path = Path(sys.argv[1]) / "drivers/soc/samsung/wlbt-mlme.c"
 source = path.read_text()
 def extract(name):
-    start = source.index("static int " + name + "(")
+    prefix = "static bool " if name == "wlbt_crypto_allows_akm" else "static int "
+    start = source.index(prefix + name + "(")
     return source[start : source.index("\n}\n", start) + 3]
 
 
 prelude = r"""
 #include <assert.h>
+#include <stdbool.h>
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -25,10 +27,16 @@ prelude = r"""
 #include <string.h>
 
 typedef uint8_t u8;
+typedef uint32_t u32;
 #define WLAN_EID_RSN 48
 #define WLAN_PMKID_LEN 16
 #define WLAN_AKM_SUITE_SAE 0x000fac08
+#define WLAN_AKM_SUITE_PSK 0x000fac02
 #define BIT(n) (1u << (n))
+struct cfg80211_crypto_settings {
+	unsigned int n_akm_suites;
+	u32 akm_suites[8];
+};
 struct exynos_wlbt {
 	u8 sae_assoc_ies[512];
 	size_t sae_assoc_ies_len;
@@ -88,6 +96,11 @@ int main(void)
 	u8 pmkid[16];
 	size_t at = sizeof(prefix), caps_end = at + 2 + sizeof(suite);
 	size_t pmkid_offset, tail_offset, pmkid_count;
+	u32 selected;
+	struct cfg80211_crypto_settings crypto = {
+		.n_akm_suites = 2,
+		.akm_suites = { WLAN_AKM_SUITE_PSK, WLAN_AKM_SUITE_SAE },
+	};
 	struct exynos_wlbt w = { 0 };
 	memset(pmkid, 0x28, sizeof(pmkid));
 
@@ -101,9 +114,20 @@ int main(void)
 	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
 			       &pmkid_offset, &tail_offset, &pmkid_count) == 0);
 	assert(!pmkid_count && pmkid_offset == tail_offset);
+	assert(wlbt_rsn_layout_selected(w.sae_assoc_ies + at, 2 + sizeof(suite),
+					&selected, &pmkid_offset, &tail_offset,
+					&pmkid_count) == 0);
+	assert(selected == WLAN_AKM_SUITE_SAE && wlbt_crypto_allows_akm(&crypto, selected));
+	crypto.n_akm_suites = 1;
+	assert(!wlbt_crypto_allows_akm(&crypto, selected));
+	assert(!wlbt_crypto_allows_akm(&crypto, 0));
 	w.sae_assoc_ies[at + sizeof(suite) - 1] = 2; /* PSK, not SAE */
 	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
 			       &pmkid_offset, &tail_offset, &pmkid_count) == -EINVAL);
+	assert(wlbt_rsn_layout_akm(w.sae_assoc_ies + at, sizeof(suite),
+				   WLAN_AKM_SUITE_PSK, &pmkid_offset,
+				   &tail_offset, &pmkid_count) == 0);
+	assert(!pmkid_count);
 	w.sae_assoc_ies[at + sizeof(suite) - 1] = 8;
 	w.sae_assoc_ies[at + sizeof(suite)] = 0; /* MFPC not set */
 	assert(wlbt_rsn_layout(w.sae_assoc_ies + at, 2 + sizeof(suite),
@@ -157,7 +181,9 @@ with tempfile.TemporaryDirectory() as path:
     cfile = Path(path) / "test.c"
     binary = Path(path) / "test"
     cfile.write_text(
-        prelude + extract("wlbt_rsn_layout") + extract("wlbt_sae_set_pmkid") + test
+        prelude + extract("wlbt_rsn_layout_selected")
+        + extract("wlbt_rsn_layout_akm") + extract("wlbt_crypto_allows_akm")
+        + extract("wlbt_rsn_layout") + extract("wlbt_sae_set_pmkid") + test
     )
     subprocess.run(
         [os.environ.get("HOSTCC", "cc"), "-Wall", "-Wextra", "-Werror", "-o",

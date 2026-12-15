@@ -170,3 +170,33 @@ supplicant or rebooting. Then verify explicit SAE with required PMF on the
 same AP and WPA2-only on the separate hotspot. A missing deletion
 confirmation or a second association refusal is not a pass. No need to
 manipulate the AP's cache or reproduce a failure if all normal attempts work.
+
+### If status 53 repeats after confirmed VIF retirement
+
+The mixed profile can advertise both PSK and SAE choices. The status 53
+journal and the later password prompt do not identify the chosen AKM or
+show that a PMKID was in the request. They also do not prove a bad
+passphrase. Confirmed VIF retirement rules out reuse of the same live
+firmware VIF but does not by itself explain the AP's rejection.
+
+If the supplicant retries the exact rejected BSSID, SSID, and supported
+single selected AKM, the driver now follows the vendor's split: CONNECT
+gets the unmodified RSNE and RSNXE; ADD_INFO_ELEMENTS gets only the
+association interworking, extension, and vendor elements. It does not
+rewrite the PMKID list, choose another AKM, lower PMF, or flush a cache.
+The selected AKM must come from the supplied association RSNE and be
+allowed by the request's nl80211 AKM list, which can include other
+allowed suites. The driver does not initiate retries. A successful same-target association
+clears this retry state; unconfirmed retirement still blocks Wi-Fi reuse.
+
+Use the existing mixed profile on the same transition AP, with the optional
+EAPOL metadata trace above enabled for one comparison. If the first
+attempt rejects, look for both a VIF retirement and a subsequent
+'EAPOL join' line with 'normalized=1'. Record the 'EAPOL assoc' line on
+failure and retry: 'input_pmkids' is counted from the supplied RSNE,
+'assoc_pmkids' from the actual firmware association request when available,
+and '-1' means unknown, not zero. Neither line contains PMKID bytes. A pass
+requires a completed four-way handshake, DHCP, and gateway traffic. Also
+recheck the known-good explicit SAE/PMF and WPA2-only profiles. If the
+mixed attempt still fails, send only those redacted metadata lines and
+the rejection status. No AP cache manipulation is needed.

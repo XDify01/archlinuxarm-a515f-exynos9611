@@ -37,9 +37,7 @@ git -C "$KERNEL" apply --cached "$PROJECT/patches/0001-a51-tested-baseline.patch
 before=$(git -C "$KERNEL" write-tree)
 git -C "$KERNEL" apply --cached --check --whitespace=error-all "$patch"
 git -C "$KERNEL" apply --cached --whitespace=error-all "$patch"
-expected=$(printf '%s\n' drivers/firmware/samsung/exynos-acpm.c \
-                  drivers/mailbox/exynos-mailbox.c include/linux/mailbox/exynos-message.h)
-[[ $(git -C "$KERNEL" diff --cached --name-only "$before") == "$expected" ]] ||
+[[ $(git -C "$KERNEL" diff --cached --name-only "$before") == drivers/firmware/samsung/exynos-acpm.c ]] ||
     fail 'Unexpected kernel file changes in AUD observation overlay'
 git -C "$KERNEL" diff --cached --check "$before"
 test_tree=$(git -C "$KERNEL" write-tree)
