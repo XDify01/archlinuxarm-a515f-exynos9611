@@ -89,3 +89,31 @@ entries. The Linux idle loop gives the governor another chance to choose a
 state; a rejected entry is not counted as successful WFI or C2 and does not
 immediately execute WFI as a fallback. Without evidence identifying the
 failure path, do not change the PSCI arguments, vendor timings, or thresholds.
+
+### Compare unplugged battery discharge
+
+In one matched CPU1 run, C2 had 15,252 successful entries, four rejects and
+93.8% measured residency; the two C2-disabled controls had 98.3% and 98.9% WFI
+residency. That demonstrates stable C2 entry on this test, not lower power.
+
+Repeat the same A/B/A sequence with `--battery --seconds 300` on all three
+commands. Run from a local terminal or existing Wi-Fi SSH; leave USB, chargers
+and OTG accessories disconnected. Use the same idle or repeatable workload,
+brightness, network and applications throughout, and keep battery charge and
+temperature in comparable ranges. Allow the same settling time after each
+manual C2 toggle. Repeat the A/B/A sequence before drawing a conclusion, then
+restore C2 to disabled. Compare mean discharge power against **both** adjacent
+controls and compare the variation among repeated windows. If the difference
+is not repeatable or is similar to baseline variation, report no measurable
+change.
+
+Battery mode reads the SM5713 fuel gauge's `battery/voltage_now` (µV),
+`battery/current_now` (signed µA, negative when discharging), and `battery/temp`
+(tenths °C). It checks `battery/status` and `sm5713-charger/online` around every
+reading. It estimates whole-device power from voltage × current and integrates
+the samples; it does **not** treat `charge_now` (derived from state of charge) as
+a direct coulomb counter. Sensor reads are sequential and load between samples
+is unobserved; this is a repeatable comparison, not a laboratory power
+measurement or a direct measure of CPU power. Charging, unavailable data or
+interrupted sampling invalidate the battery estimate (exit 2, idle stats are
+still printed when their own checks pass). The sampler makes no sysfs writes.

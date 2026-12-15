@@ -39,11 +39,11 @@ are implied by successful host builds.
 
 | Workstream | Included | First hardware check |
 | --- | --- | --- |
-| [Wi-Fi WPA3-SAE](WIFI-SAE.md) | Opt-in station authentication with association IE reporting and optional EAPOL metadata. Existing WPA2 remains the default. | Retry the same SSID with the temporary SAE-only client profile. Look for a completed four-way handshake and verify traffic. Capture the documented diagnostics if it stalls. |
-| [CPU idle](CPU-IDLE-TEST.md) | Opt-in local Cortex-A53 C2. Cortex-A73, cluster idle and system suspend are unchanged. | Compare read-only counter deltas with C2 disabled, enabled for one little core, then disabled again. Use matched conditions before comparing discharge. |
-| [GPU DVFS](GPU-DVFS-A51.md) | Opt-in G3D ACPM path now retries if ACPM probes later; fixed-clock Panfrost remains the default. | After the provider binds, look for the GPU devfreq node and verified boot rate. Only then test physical frequency readback and render stability. |
-| [Sensors](SENSORS-A51.md) | Default-enabled Hall switch, offline CHUB firmware verification, and a read-only CHUB target snapshot. No CHUB-backed IIO streams. | Without a cover, verify `a51-hall` registers and stays open. Capture the CHUB target snapshot separately; no new BOOT is required for it. |
-| [Audio](../experiments/audio-aud-map/README.md) | Isolated Audio10 AUD table readout after the Audio09 r4 staging pass. No DSP execution, ALSA card, playback or capture. | Boot the isolated diagnostic and compare two AUD table snapshots for the exact vendor boot operating point. Do not load the Audio09 modules for this check. |
+| [Wi-Fi WPA3-SAE](WIFI-SAE.md) | SAE and WPA2-only paths passed on tested networks. The mixed-mode invalid-PMKID case now retires a rejected station context before retry. | Retry the original mixed profile after SAE. Check that any invalid-PMKID rejection is reported and scanning/retry recovers. Verify traffic and the negotiated mode. |
+| [CPU idle](CPU-IDLE-TEST.md) | Opt-in local Cortex-A53 C2. Cortex-A73, cluster idle and system suspend are unchanged. | CPU1's C2 entry is qualified for the tested idle window. For power comparison, repeat matched unplugged runs with the sampler's `--battery` option. |
+| [GPU DVFS](GPU-DVFS-A51.md) | Opt-in G3D channel and firmware-map preflight; fixed-clock Panfrost remains the default. | Save the preflight logs. Stop on a metadata refusal or missing mailbox reply; only a verified reply and devfreq device qualify transition tests. |
+| [Sensors](SENSORS-A51.md) | Hall stayed open without a cover. CHUB reset ownership was documented and IPC queue bounds can now be checked with offline fixtures. | No new CHUB device test in this round. Run the offline fixture test; neither it nor the resource snapshot establishes hub liveness. |
+| [Audio](../experiments/audio-live-readout/README.md) | Audio10's advertised boot point was confirmed. The isolated Audio11 build reads guarded clock configuration and optional shared-rail context. No DSP execution, playback or capture. | In Audio11, capture the clock state twice with the display awake. Stop if either capture reports a blocker. Do not load the Audio09 modules. |
 
 Report whether each opt-in preflight passed or stopped, the matching kernel
 release, and the first error or regression (if any). A passed audio or CHUB

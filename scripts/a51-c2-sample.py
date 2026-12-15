@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 
 SYS_CPU = Path("/sys/devices/system/cpu")
+SYS_POWER = Path("/sys/class/power_supply")
+BATTERY_STEP = 5
 COUNTERS = ("usage", "rejected", "time")
 
 
@@ -56,20 +58,80 @@ def delta(start, end):
     return result
 
 
+def battery_read(root):
+    battery = root / "battery"
+    online = root / "sm5713-charger/online"
+    status = battery / "status"
+
+    def check_discharge():
+        if read(online) != "0" or read(status) != "Discharging":
+            raise ValueError("battery is not discharging with charger offline")
+
+    check_discharge()
+    voltage, current, temp = (int(read(battery / name))
+                              for name in ("voltage_now", "current_now", "temp"))
+    check_discharge()
+    if voltage <= 0 or current >= 0:
+        raise ValueError("gauge voltage/current is unavailable or not discharging")
+    # Gauge reports uV, signed uA, and pack temperature in tenths of a degree C.
+    return time.monotonic(), -current / 1000, -voltage * current / 1e9, temp
+
+
+def battery_summary(points):
+    elapsed = points[-1][0] - points[0][0]
+    if elapsed <= 0:
+        raise ValueError("battery window has no duration")
+    mah = mwh = 0
+    for first, last in zip(points, points[1:]):
+        seconds = last[0] - first[0]
+        if not 0 < seconds <= 2 * BATTERY_STEP:
+            raise ValueError("battery sample gap exceeded ten seconds")
+        mah += (first[1] + last[1]) * seconds / 7200
+        mwh += (first[2] + last[2]) * seconds / 7200
+    temps = [sample[3] / 10 for sample in points]
+    return (f"Battery estimate: {len(points)} readings / {elapsed:.1f} s; "
+            f"{mah:.2f} mAh, {mwh:.2f} mWh; mean {mwh * 3600 / elapsed:.1f} mW; "
+            f"pack {min(temps):.1f}–{max(temps):.1f} °C")
+
+
+def sample_battery(root, seconds):
+    start = time.monotonic()
+    end = start + seconds
+    points = []
+    try:
+        for offset in (*range(0, seconds, BATTERY_STEP), seconds):
+            time.sleep(max(0, start + offset - time.monotonic()))
+            points.append(battery_read(root))
+        return battery_summary(points), False
+    except (OSError, ValueError) as exc:
+        # Preserve the full CPU window but do not estimate from partial data.
+        time.sleep(max(0, end - time.monotonic()))
+        return f"Battery estimate unavailable: {exc}", True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu", required=True, type=int)
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--expect", required=True, choices=("disabled", "enabled"))
+    parser.add_argument("--battery", action="store_true",
+                        help="also sample unplugged SM5713 battery discharge every five seconds")
     args = parser.parse_args()
     if args.cpu < 0 or not 1 <= args.seconds <= 300:
         parser.error("CPU must be nonnegative and sample length must be 1–300 seconds")
 
+    if args.battery and args.seconds < 60:
+        parser.error("use at least 60 seconds for a battery sample")
+
+    battery_report, battery_failed = None, False
     expected = int(args.expect == "disabled")
     try:
         before = snapshot(SYS_CPU, args.cpu, expected)
         start = time.monotonic_ns()
-        time.sleep(args.seconds)
+        if args.battery:
+            battery_report, battery_failed = sample_battery(SYS_POWER, args.seconds)
+        else:
+            time.sleep(args.seconds)
         elapsed = (time.monotonic_ns() - start) / 1e9
         after = snapshot(SYS_CPU, args.cpu, expected)
         states = delta(before, after)
@@ -89,6 +151,10 @@ def main():
         print(f"{name:5} {entered:7} {rejected:8} {residency:8}"
               f" {entered/elapsed:9.1f} {rejected/elapsed:10.1f}"
               f" {ratio:>10} {residency / (elapsed * 10000):14.1f}")
+    if battery_report is not None:
+        print(battery_report, file=sys.stderr if battery_failed else sys.stdout)
+    if battery_failed:
+        sys.exit(2)
 
 
 if __name__ == "__main__":

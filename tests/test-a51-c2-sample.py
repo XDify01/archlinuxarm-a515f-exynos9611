@@ -79,5 +79,64 @@ class SampleTests(unittest.TestCase):
             diff(before, snap(self.root, 1, 1))
 
 
+class BatteryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        values = {"battery/status": "Discharging", "battery/voltage_now": 4_000_000,
+                  "battery/current_now": -180_000, "battery/temp": 275,
+                  "sm5713-charger/online": 0}
+        for file, value in values.items():
+            path = self.root / file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"{value}\n")
+
+    def test_signed_units_and_integration(self):
+        report = SAMPLER["battery_summary"]
+        with patch("time.monotonic", return_value=12.0):
+            sample = SAMPLER["battery_read"](self.root)
+        self.assertEqual(sample, (12.0, 180.0, 720.0, 275))
+        # Unequal timestamps and power prove elapsed weighting.
+        text = report([sample, (14, 180, 720, 282), (19, 360, 1440, 270)])
+        self.assertIn("0.47 mAh, 1.90 mWh", text)
+        self.assertIn("977.1 mW", text)
+        self.assertIn("27.0–28.2 °C", text)
+
+    def test_rejects_online_charging_and_unavailable(self):
+        read = SAMPLER["battery_read"]
+        cases = (("sm5713-charger/online", "1"), ("battery/status", "Charging"),
+                 ("battery/current_now", "0"), ("battery/current_now", "180000"),
+                 ("battery/voltage_now", "0"), ("battery/temp", "bad"))
+        for rel, val in cases:
+            with self.subTest(field=rel, value=val):
+                path = self.root / rel
+                old = path.read_text()
+                path.write_text(val)
+                with self.assertRaises(ValueError):
+                    read(self.root)
+                path.write_text(old)
+        (self.root / "battery/current_now").unlink()
+        with self.assertRaises(OSError):
+            read(self.root)
+
+    def test_long_gap_is_invalid(self):
+        with self.assertRaisesRegex(ValueError, "sample gap"):
+            SAMPLER["battery_summary"]([(0, 180, 720, 275), (11, 180, 720, 270)])
+
+    def test_bad_midwindow_read_keeps_cpu_window_without_estimate(self):
+        sample = SAMPLER["sample_battery"]
+        from unittest.mock import Mock
+
+        read = Mock(side_effect=[(0, 180, 720, 275), ValueError("charger online")])
+        with patch("time.monotonic", side_effect=[0, 0, 5, 6]), \
+             patch("time.sleep") as sleep, \
+             patch.dict(sample.__globals__, {"battery_read": read}):
+            message, failed = sample(self.root, 60)
+        self.assertTrue(failed)
+        self.assertIn("unavailable: charger online", message)
+        self.assertEqual(sleep.call_args.args, (54,))
+
+
 if __name__ == "__main__":
     unittest.main()

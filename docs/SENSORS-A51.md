@@ -73,6 +73,23 @@ No CHUB DT node or matching IRQ registration is expected on the baseline.
 An empty overlap or IRQ list is not proof of secure access, power state, or
 safe ownership. The script does not mount debugfs, request clocks, access
 MMIO directly, or load firmware. It does not attempt the mailbox handshake.
+The device report confirmed that the CHUB reset slice belongs inside the
+existing `system-controller@11860000` syscon, which also supplies reboot and
+poweroff. Do not request or map it as a separate resource.
+
+### Validate a synthetic IPC fixture off-device
+
+```sh
+python3 tests/test-a51-chub-ipc.py
+```
+
+The checker `python3 scripts/check-a51-chub-ipc.py <fixture>` validates queue
+metadata only. It takes a regular 27,648-byte synthetic fixture or a previously
+exported, quiescent IPC 181024 area (SRAM offsets `0x29400..0x30000`, exclusive
+end), not an entire SRAM dump. It checks ring indices, wraparound, active data
+lengths and event counts against `chub_ipc.h` and `chub_ipc.c` in the pinned
+vendor tree. It does not interpret sensor payloads or prove liveness. There is
+no capture step to run on the phone.
 
 ## Required CHUB milestones before exposing IIO
 
@@ -121,3 +138,11 @@ Reference: Samsung vendor mirror at `23f87fb36310eee5e8ec5e27a3a0cd089209cbb4`,
 
 No unqualified CHUB resource write, firmware activation, power-management
 change, or sensor stream is part of this patch.
+
+The vendor cold-start and block-reset recovery paths are not interchangeable.
+`drivers/staging/nanohub/chub.c` (event handling and reset orchestration) and
+`drivers/soc/samsung/cal-if/exynos9610/pmucal_shub_exynos9610.h` document the
+dependencies: clock/QCH control, existing PMU regmap ownership, secure-monitor
+permission, and address-window setup. Several vendor PMU waits use distinct
+status and condition addresses. Do not copy the reset tables as independent
+writes or assume the current boot chain provides equivalent secure access.

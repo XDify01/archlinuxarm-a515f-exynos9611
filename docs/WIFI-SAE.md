@@ -142,3 +142,31 @@ Share just the new 'EAPOL ' metadata lines and any host status/timeout, not
 credentials, MACs, RSNE/PMKID bytes or general firmware hex dumps. If the
 first test works, repeat an immediate same-profile disconnect and reconnect
 to check PMKSA caching; also recheck the baseline WPA2 profile and scanning.
+
+### Recovery after a rejected cached association
+
+A successful fresh SAE handshake and a reconnect with the explicit SAE
+profile were observed on the same 5 GHz transition AP. An independent WPA2
+hotspot also connected. Keep both as regression checks. The original mixed
+profile could select either AKM and later hit firmware result 0x8235 (IEEE
+association status 53, Invalid PMKID). An Open System authentication request
+by itself does not establish which AKM was selected.
+
+On status 53 the driver now retires the failed station VIF and waits for the
+matching firmware confirmation before it allows another attempt. It still
+reports the original status 53 to userspace. The supplicant owns the PMKSA
+cache and the decision to retry fresh authentication using the profile's
+security policy. The driver neither flushes every cache entry nor forces
+WPA2. If firmware does not confirm VIF deletion, the driver reports that
+failure and blocks further Wi-Fi operations rather than using unknown
+firmware state. Keep local console or USB Ethernet access for recovery.
+
+For the next comparison, boot with the matching build, leave the original
+mixed profile unchanged, and try it on the same transition AP. If it gets
+status 53 again, check that the kernel reports that the VIF was retired,
+that ordinary scanning responds, and that the next connection attempt
+completes a four-way handshake and passes DHCP/ping without restarting the
+supplicant or rebooting. Then verify explicit SAE with required PMF on the
+same AP and WPA2-only on the separate hotspot. A missing deletion
+confirmation or a second association refusal is not a pass. No need to
+manipulate the AP's cache or reproduce a failure if all normal attempts work.
