@@ -1,6 +1,7 @@
 # Galaxy A51: experimental Cortex-A53 C2
 
-The driver initially leaves C2 disabled on each Cortex-A53. WFI remains available.
+The driver makes C2 available by default on all four Cortex-A53 cores.
+WFI remains available, and C2 can be disabled per CPU for the current boot.
 The Cortex-A73 cluster uses the existing architectural WFI path. No cluster
 collapse, system idle, ACPM handshakes, or suspend/resume are enabled. This is
 an incremental part of roadmap #14, not qualification of all power states.
@@ -20,11 +21,14 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
 
 1. Keep the previously working BOOT and its matching modules for recovery.
    Build the normal loopback kernel/BOOT via the usual builder, install its
-   matching modules, and boot without enabling anything. Record `uname -r`,
+   matching modules, and boot with the standard configuration. Record `uname -r`,
    `cat /sys/devices/system/cpu/online`, and the boot and power-supply logs.
    Confirm all CPUs are still online, charging/thermal and USB remain working,
    and `systemctl is-enabled sleep.target suspend.target` shows the existing masks.
-2. Read the driver and find each C2 path without hardcoding Linux CPU numbering:
+2. Run the quick read-only post-boot check before changing any C2 switches:
+   `python3 scripts/a51-c2-sample.py --check-defaults`. This checks the four
+   A51 C2 devices and prints their counters. Passing does not prove residency or
+   battery savings. To find individual C2 paths for opt-out or follow-up:
    ```sh
    for s in /sys/devices/system/cpu/cpu*/cpuidle/state*; do
        [ "$(cat "$s/name" 2>/dev/null)" = C2 ] || continue
@@ -33,25 +37,21 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
        cat "${s%/*}/driver/name"
    done
    ```
-   Expect four C2 paths, `disable=1`, no usage (WFI should increment).
-3. With local access and rollback available, set `s` to one reported C2
-   directory only (prefer a non-boot CPU), then
-   `printf '0\n' | sudo tee "$s/disable"`. Leave the system idle for one
-   minute, then confirm the local terminal, networking and normal load still
-   respond. Repeat the counter snapshot. Successful C2 usage/time should
-   increase. Record any rejects along with stalls, IRQ/timer warnings,
-   watchdog resets or peripheral regressions (see the matched-window test below). If not, disable C2 before
-   changing any other variable. Inspect `dmesg` and pstore after any reset.
-4. Restore `printf '1\n' | sudo tee "$s/disable"`. Only after one core passes,
-   repeat the test on the other C2 paths one at a time, then together.
-   Trigger normal CPU wakeups via screen touch/blanking, timed sleeps,
-   intermittent load and USB/SSH traffic. Recheck sensors, Wi-Fi, charger
-   telemetry and scheduler/cpufreq behavior. Do not trigger system suspend.
-5. Compare unplugged battery discharge trends over repeated, equal-length
-   windows with screen state, network and workload held constant. Track C2
-   residency and temperature as well as discharge; a usage counter alone
-   does not establish power savings. Reboot to reset C2 to disabled or
-   restore the known-good BOOT/modules if the device hangs.
+   Expect four C2 paths, each with `disable=0` and `default_status=enabled`.
+   No C2 path should be reported for the Cortex-A73 CPUs.
+3. Leave the phone idle for one minute. Repeat the snapshot and check which
+   Cortex-A53 cores entered C2, how many entries were rejected, and whether
+   screen touch, networking, USB and timed wakeups still respond. Recheck
+   charger telemetry and cpufreq under normal load. Do not trigger system
+   suspend. The previous matched one-core test does not qualify simultaneous
+   use on all four cores.
+4. If a specific core causes a regression, use a local console and set `s`
+   to its reported C2 directory, then disable it with
+   `printf '1\n' | sudo tee "$s/disable"`. Use `0` to re-enable that core.
+   To isolate all C2 activity, disable C2 on each reported path. These
+   changes last only until reboot; reboot restores the enabled default.
+   If the device hangs or cannot boot, restore the known-good BOOT/modules
+   and inspect pstore after recovery if available.
 
 ### Compare the reject rate in matched windows
 
@@ -60,17 +60,19 @@ successful entries, 181,777,713 µs of reported C2 residency, and 76,919 rejects
 after enabling CPU0 (~52.4% of attempts rejected). That shows successful C2
 returns, but does not establish a power saving or identify the cause of rejects.
 
-Run an **A/B/A** check with only one C2 state under test. Set the same screen,
+For a one-core **A/B/A** check, first disable C2 on all four Cortex-A53
+cores using step 4, then change only the selected core. Set the same screen,
 charger, temperature and network conditions, and let the UI settle before
 each window. Substitute the actual CPU number below. The sampler reads sysfs
 only and does not need sudo:
 
 ```sh
 python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
-# Manually enable C2 only for the chosen CPU as in step 3.
+# Manually re-enable C2 only for the chosen CPU as in step 4.
 python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect enabled
 # Manually disable it again as in step 4.
 python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
+# After testing, reboot to restore the standard default or re-enable the four cores.
 ```
 
 Record the C2 reject rate per second, usage and time, alongside WFI time and
@@ -102,7 +104,7 @@ and OTG accessories disconnected. Use the same idle or repeatable workload,
 brightness, network and applications throughout, and keep battery charge and
 temperature in comparable ranges. Allow the same settling time after each
 manual C2 toggle. Repeat the A/B/A sequence before drawing a conclusion, then
-restore C2 to disabled. Compare mean discharge power against **both** adjacent
+reboot to restore the standard default. Compare mean discharge power against **both** adjacent
 controls and compare the variation among repeated windows. If the difference
 is not repeatable or is similar to baseline variation, report no measurable
 change.

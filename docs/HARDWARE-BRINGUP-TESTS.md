@@ -31,8 +31,9 @@ are implied by successful host builds.
 3. On boot record `uname -r`, `findmnt /`, and `systemctl --failed`. Check
    USB ECM SSH, touch and display, battery readings and USB charging, and a
    known working WPA2 network. Keep existing system-suspend masks.
-4. Run only one opt-in experiment at a time. Save the kernel log from each
-   test and preserve pstore after a crash if available. Do not include Wi-Fi
+4. GPU DVFS preflight and local Cortex-A53 C2 are included in this normal
+   build. Run any additional opt-in experiment separately. Save the kernel
+   log and preserve pstore after a crash if available. Do not include Wi-Fi
    passwords, firmware binaries, or other private data in GitHub logs.
 
 ## Test matrix
@@ -40,11 +41,11 @@ are implied by successful host builds.
 | Workstream | Included | First hardware check |
 | --- | --- | --- |
 | [Wi-Fi WPA3-SAE](WIFI-SAE.md) | SAE and WPA2-only paths passed on tested networks. The mixed-mode invalid-PMKID case now retires a rejected station context before retry. | Retry the original mixed profile after SAE. Check that any invalid-PMKID rejection is reported and scanning/retry recovers. Verify traffic and the negotiated mode. |
-| [CPU idle](CPU-IDLE-TEST.md) | Opt-in local Cortex-A53 C2. Cortex-A73, cluster idle and system suspend are unchanged. | CPU1's C2 entry is qualified for the tested idle window. For power comparison, repeat matched unplugged runs with the sampler's `--battery` option. |
-| [GPU DVFS](GPU-DVFS-A51.md) | Opt-in G3D channel and firmware-map preflight; fixed-clock Panfrost remains the default. | Save the preflight logs. Stop on a metadata refusal or missing mailbox reply; only a verified reply and devfreq device qualify transition tests. |
+| [CPU idle](CPU-IDLE-TEST.md) | Local C2 defaults on for the four Cortex-A53 cores. Cortex-A73, cluster idle and system suspend are unchanged. | Verify state registration on CPUs 0–3 and check residency and rejections per core. Only CPU1 has passed a matched hardware entry test so far. |
+| [GPU DVFS](GPU-DVFS-A51.md) | The ordinary A51 build runs G3D channel and firmware-map preflight by default. Panfrost keeps its fixed boot clock if checks fail. | Save the preflight log and check whether devfreq appeared. Only a verified reply and devfreq device qualify transition tests. |
 | [Sensors](SENSORS-A51.md) | Hall stayed open without a cover. CHUB reset ownership was documented and IPC queue bounds can now be checked with offline fixtures. | No new CHUB device test in this round. Run the offline fixture test; neither it nor the resource snapshot establishes hub liveness. |
 | [Audio](../experiments/audio12/README.md) | Audio10's advertised boot point was confirmed. Audio12 consolidates passive clock evidence and an optional one-shot read of the live AUD gear. No DSP execution, playback or capture. | No mandatory flash. If collecting the new gear result, use the isolated Audio12 BOOT (skip Audio11), once with the display awake. Stop on a guard refusal or timeout. |
 
-Report whether each opt-in preflight passed or stopped, the matching kernel
+Report whether each preflight passed or stopped, the matching kernel
 release, and the first error or regression (if any). A passed audio or CHUB
 preflight is not a passed functional audio or sensor test.

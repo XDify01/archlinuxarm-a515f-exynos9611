@@ -879,7 +879,7 @@ index 00e6396..490df4b 100644
  						CLK_CMGP_GOUT_CMU_PCLK,
  						"gout_cmgp_cmu_pclk",
 diff --git a/drivers/cpuidle/Kconfig.arm b/drivers/cpuidle/Kconfig.arm
-index a1ee475..c300988 100644
+index a1ee475..291ea4b 100644
 --- a/drivers/cpuidle/Kconfig.arm
 +++ b/drivers/cpuidle/Kconfig.arm
 @@ -14,6 +14,16 @@ config ARM_CPUIDLE
@@ -892,9 +892,9 @@ index a1ee475..c300988 100644
 +	depends on !PREEMPT_RT && GENERIC_CLOCKEVENTS_BROADCAST
 +	select CPU_IDLE_MULTIPLE_DRIVERS
 +	help
-+	  Allow local CPU power gating on the Galaxy A51's Cortex-A53
-+	  cluster when explicitly enabled through sysfs. This does not enable
-+	  cluster power collapse, system idle, or system suspend.
++	  Enable local CPU power gating on the Galaxy A51's Cortex-A53
++	  cores by default; it can be disabled per CPU via sysfs. No
++	  cluster power collapse, system idle, or system suspend is enabled.
 +
  config ARM_PSCI_CPUIDLE
  	bool "PSCI CPU idle Driver"
@@ -913,10 +913,10 @@ index 1de9e92..54f5499 100644
  obj-$(CONFIG_ARM_TEGRA_CPUIDLE)		+= cpuidle-tegra.o
 diff --git a/drivers/cpuidle/cpuidle-exynos9611.c b/drivers/cpuidle/cpuidle-exynos9611.c
 new file mode 100644
-index 0000000..3175ea7
+index 0000000..6c0ecc4
 --- /dev/null
 +++ b/drivers/cpuidle/cpuidle-exynos9611.c
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,124 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Galaxy A51 core-only idle. The Exynos9610 vendor PMUCAL sequence
@@ -987,8 +987,7 @@ index 0000000..3175ea7
 +			.exit_latency = 35 + 90,
 +			.target_residency = 750,
 +			.power_usage = UINT_MAX,
-+			.flags = CPUIDLE_FLAG_TIMER_STOP | CPUIDLE_FLAG_OFF |
-+				 CPUIDLE_FLAG_RCU_IDLE,
++			.flags = CPUIDLE_FLAG_TIMER_STOP | CPUIDLE_FLAG_RCU_IDLE,
 +			.name = "C2",
 +			.desc = "Cortex-A53 local power down",
 +		},
@@ -1038,7 +1037,7 @@ index 0000000..3175ea7
 +
 +	ret = cpuidle_register(&a51_idle_driver, NULL);
 +	if (!ret)
-+		pr_info("A51 CPU idle: experimental Cortex-A53 C2 registered (disabled by default)\n");
++		pr_info("A51 CPU idle: Cortex-A53 C2 available by default (per-CPU opt-out)\n");
 +	return ret;
 +}
 +device_initcall(a51_cpuidle_init);

@@ -60,6 +60,32 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(lines[3].split(), ["C2", "6", "4", "400000", "3.0", "2.0", "40.0", "20.0"])
         self.assertEqual((self.root / "cpu1/cpuidle/state1/disable").read_text(), "0\n")
 
+    def test_defaults_all_supported_cores(self):
+        from shutil import copytree
+
+        self.state(1, "disable", 0)
+        self.state(1, "default_status", "enabled")
+        self.write("online", "0-7")
+        for cpu in (0, 2, 3):
+            copytree(self.root / "cpu1", self.root / f"cpu{cpu}")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            SAMPLER["check_defaults"](self.root)
+        self.assertIn("Four A51 Cortex-A53 cores", out.getvalue())
+        self.assertEqual([line.split()[0] for line in out.getvalue().splitlines()[2:]],
+                         ["cpu0", "cpu1", "cpu2", "cpu3"])
+        self.state(1, "disable", 1)
+        with self.assertRaisesRegex(ValueError, "idle states do not match"):
+            SAMPLER["check_defaults"](self.root)
+        self.state(1, "disable", 0)
+        self.state(1, "default_status", "disabled")
+        with self.assertRaisesRegex(ValueError, "not enabled by default"):
+            SAMPLER["check_defaults"](self.root)
+        (self.root / "cpu2/cpuidle/driver/name").unlink()
+        self.state(1, "default_status", "enabled")
+        with self.assertRaisesRegex(ValueError, "found 3"):
+            SAMPLER["check_defaults"](self.root)
+
     def test_wrong_state_or_offline(self):
         snap = SAMPLER["snapshot"]
         with self.assertRaisesRegex(ValueError, "idle states do not match"):

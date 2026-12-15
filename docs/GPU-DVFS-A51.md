@@ -1,9 +1,10 @@
 # Galaxy A51: G3D firmware DVFS verification
 
-This is opt-in pending hardware validation; standard builds keep the original
-Panfrost clock and power-domain path. On this board an unresponsive ACPM DVFS
-channel has already been observed with CPU requests. G3D DVFS deliberately does
-not use the CPU's AP PLL workaround or write GPU voltage itself.
+Standard Galaxy A51 builds enable the G3D DVFS checks by default. No separate
+test kernel is needed. Actual frequency scaling remains hardware-unverified:
+if any firmware check fails, Panfrost keeps the boot clock and registers no GPU
+devfreq device. G3D DVFS does not use the CPU's AP PLL workaround or write GPU
+voltage itself.
 
 ## Source and mechanism
 
@@ -25,7 +26,7 @@ The pinned Samsung vendor tree (23f87fb36310eee5e8ec5e27a3a0cd089209cbb4) suppli
   selector through the existing read-only ACPM PMIC operation, not electrical
   measurements.
 
-The opt-in driver first checks channel 5's AP-visible descriptor, the attached
+The driver first checks channel 5's AP-visible descriptor, the attached
 DVFS plugin, and the G3D frequency/voltage map. It reads only aligned words in
 the known AP-readable SRAM windows and takes two matching map snapshots. No
 mailbox command is sent if the descriptor or map is unsupported, malformed,
@@ -62,28 +63,19 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
 
 ## Build and boot
 
-1. Build normally first without opting in. Confirm the same working Panfrost
-   desktop and verify `cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs`
-   prints `N`.
-2. Keep that known-good BOOT and its matching modules for rollback. In a
-   **separate test builder checkout/worktree**, add or enable the following
-   in `configs/kernel-a51.config`, then run the standard kernel and BOOT
-   builder steps for the mode you use:
-   ```text
-   CONFIG_EXYNOS9610_G3D_ACPM_DVFS=y
-   ```
-   This preserves the existing command line, rootfs, UniLoader configuration
-   and BOOT template. If your boot setup already lets you append arguments
-   safely, the equivalent built-in driver parameter is
-   `exynos9610_g3d_pd.acpm_dvfs=1`; do not force or replace the current command
-   line. Do not use recovery or system suspend to test this.
-3. Boot the matching test bundle once. Check:
+1. Keep your current working BOOT and matching modules for rollback. Build
+   normally with the tracked `configs/kernel-a51.config`, which already sets
+   `CONFIG_EXYNOS9610_G3D_ACPM_DVFS=y`. No special worktree or boot argument
+   is required. Do not use recovery or system suspend for these tests.
+2. Boot the matching standard build and check:
    ```sh
    uname -r
    cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs
    sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout|deferred probe|ch5'
    ls -d /sys/class/devfreq/*11500000.gpu*
    ```
+   The module parameter should print `Y`. This means the driver is enabled to
+   check the firmware, not that DVFS is active.
    If the GPU starts before ACPM, there may be no devfreq device until reprobe.
    With the standard timeout, allow 10 seconds after early boot before
    judging a missing node, and check `/sys/kernel/debug/devices_deferred` if
@@ -104,6 +96,16 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
    - **`G3D ACPM DVFS verified` plus a GPU devfreq node:** firmware and PLL
      readback agreed and a board OPP matched. Only then do the rate checks
      below.
+
+## Disable for one boot
+
+If your boot setup lets you append arguments, add
+`exynos9610_g3d_pd.acpm_dvfs=0` to the existing kernel command line. Do not
+replace or force the full command line. This skips the G3D checks and uses the
+original fixed clock. Verify that the module parameter prints `N`. If you
+cannot append a boot argument, the rollback BOOT still works; for a persistent
+fixed-clock build, unset `CONFIG_EXYNOS9610_G3D_ACPM_DVFS` in your local builder
+config.
 
 ## Confirm real transitions
 

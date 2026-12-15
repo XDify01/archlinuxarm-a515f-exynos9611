@@ -42,6 +42,27 @@ def snapshot(root, cpu, expected):
     return online, states
 
 
+def check_defaults(root):
+    """Verify four online A51 C2 devices, without waiting or writing."""
+    found = []
+    for cpu_dir in root.glob("cpu[0-9]*"):
+        driver = cpu_dir / "cpuidle/driver/name"
+        if not driver.is_file() or read(driver) != "a51_core_idle":
+            continue
+        cpu = int(cpu_dir.name[3:])
+        _, states = snapshot(root, cpu, expected=0)
+        path, _, (usage, rejected, residency) = states["C2"]
+        if read(cpu_dir / "cpuidle" / path / "default_status") != "enabled":
+            raise ValueError(f"cpu{cpu} C2 is not enabled by default")
+        found.append((cpu, usage, rejected, residency))
+    if len(found) != 4:
+        raise ValueError(f"expected four online A51 C2 devices, found {len(found)}")
+    print("Four A51 Cortex-A53 cores: C2 enabled by default and currently enabled")
+    print("CPU C2_entered C2_rejected C2_time_us (lifetime counters)")
+    for cpu, usage, rejected, residency in sorted(found):
+        print(f"cpu{cpu} {usage} {rejected} {residency}")
+
+
 def delta(start, end):
     if start[0] != end[0]:
         raise ValueError("online CPUs changed during the sample")
@@ -111,12 +132,27 @@ def sample_battery(root, seconds):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cpu", required=True, type=int)
-    parser.add_argument("--seconds", type=int, default=60)
-    parser.add_argument("--expect", required=True, choices=("disabled", "enabled"))
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--cpu", type=int)
+    mode.add_argument("--check-defaults", action="store_true",
+                      help="check all four supported cores without measuring an interval")
+    parser.add_argument("--seconds", type=int, help="interval length (default: 60)")
+    parser.add_argument("--expect", choices=("disabled", "enabled"))
     parser.add_argument("--battery", action="store_true",
                         help="also sample unplugged SM5713 battery discharge every five seconds")
     args = parser.parse_args()
+    if args.check_defaults:
+        if args.expect or args.battery or args.seconds is not None:
+            parser.error("--check-defaults does not take sampling options")
+        try:
+            check_defaults(SYS_CPU)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"Default-state check failed: {exc}\n")
+        return
+    if args.seconds is None:
+        args.seconds = 60
+    if not args.expect:
+        parser.error("--expect is required with --cpu")
     if args.cpu < 0 or not 1 <= args.seconds <= 300:
         parser.error("CPU must be nonnegative and sample length must be 1–300 seconds")
 
