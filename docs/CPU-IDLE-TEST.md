@@ -1,7 +1,8 @@
 # Galaxy A51: experimental Cortex-A53 C2
 
-The driver makes C2 available by default on all four Cortex-A53 cores.
-WFI remains available, and C2 can be disabled per CPU for the current boot.
+The driver exposes C2 on all four Cortex-A53 cores but leaves it disabled at
+boot. WFI is used until an operator opts a core in through sysfs after boot.
+This keeps early boot off the experimental PSCI C2 path.
 The Cortex-A73 cluster uses the existing architectural WFI path. No cluster
 collapse, system idle, ACPM handshakes, or suspend/resume are enabled. This is
 an incremental part of roadmap #14, not qualification of all power states.
@@ -28,7 +29,7 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
 2. Run the quick read-only post-boot check before changing any C2 switches:
    `python3 scripts/a51-c2-sample.py --check-defaults`. This checks the four
    A51 C2 devices and prints their counters. Passing does not prove residency or
-   battery savings. To find individual C2 paths for opt-out or follow-up:
+   battery savings. To find individual C2 paths for post-boot opt-in or follow-up:
    ```sh
    for s in /sys/devices/system/cpu/cpu*/cpuidle/state*; do
        [ "$(cat "$s/name" 2>/dev/null)" = C2 ] || continue
@@ -37,21 +38,20 @@ states add last-man/idle-IP and ACPM coordination. These are outside this patch.
        cat "${s%/*}/driver/name"
    done
    ```
-   Expect four C2 paths, each with `disable=0` and `default_status=enabled`.
+   Expect four C2 paths, each with `disable=1` and `default_status=disabled`.
    No C2 path should be reported for the Cortex-A73 CPUs.
-3. Leave the phone idle for one minute. Repeat the snapshot and check which
-   Cortex-A53 cores entered C2, how many entries were rejected, and whether
-   screen touch, networking, USB and timed wakeups still respond. Recheck
-   charger telemetry and cpufreq under normal load. Do not trigger system
-   suspend. The previous matched one-core test does not qualify simultaneous
-   use on all four cores.
-4. If a specific core causes a regression, use a local console and set `s`
-   to its reported C2 directory, then disable it with
-   `printf '1\n' | sudo tee "$s/disable"`. Use `0` to re-enable that core.
-   To isolate all C2 activity, disable C2 on each reported path. These
-   changes last only until reboot; reboot restores the enabled default.
-   If the device hangs or cannot boot, restore the known-good BOOT/modules
-   and inspect pstore after recovery if available.
+3. Confirm that the phone boots and remains responsive with C2 disabled.
+   Do not enable any C2 state until basic boot and peripherals are stable.
+   A stall on the uniLoader "booting kernel" screen does not, by itself,
+   establish how far Linux reached or identify the failing subsystem.
+4. For a later on-device test, use a local console and set `s` to one
+   previously reported C2 directory; enable only that core with
+   `printf '0\n' | sudo tee "$s/disable"`. Sample usage, rejects and residency
+   and check screen touch, networking, USB and timed wakeups; do not trigger
+   system suspend. Return to WFI using `printf '1\n' | sudo tee "$s/disable"`
+   or reboot. The matched CPU1 test does not qualify early-boot or simultaneous
+   C2 use. If the device cannot boot, restore the known-good BOOT/modules and
+   check pstore if available.
 
 ### Compare the reject rate in matched windows
 
@@ -60,8 +60,8 @@ successful entries, 181,777,713 µs of reported C2 residency, and 76,919 rejects
 after enabling CPU0 (~52.4% of attempts rejected). That shows successful C2
 returns, but does not establish a power saving or identify the cause of rejects.
 
-For a one-core **A/B/A** check, first disable C2 on all four Cortex-A53
-cores using step 4, then change only the selected core. Set the same screen,
+For a one-core **A/B/A** check, leave C2 disabled on the other three
+Cortex-A53 cores and change only the selected core. Set the same screen,
 charger, temperature and network conditions, and let the UI settle before
 each window. Substitute the actual CPU number below. The sampler reads sysfs
 only and does not need sudo:
@@ -72,7 +72,7 @@ python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
 python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect enabled
 # Manually disable it again as in step 4.
 python3 scripts/a51-c2-sample.py --cpu 1 --seconds 60 --expect disabled
-# After testing, reboot to restore the standard default or re-enable the four cores.
+# After testing, reboot to restore the disabled default.
 ```
 
 Record the C2 reject rate per second, usage and time, alongside WFI time and

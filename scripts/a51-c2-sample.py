@@ -50,14 +50,14 @@ def check_defaults(root):
         if not driver.is_file() or read(driver) != "a51_core_idle":
             continue
         cpu = int(cpu_dir.name[3:])
-        _, states = snapshot(root, cpu, expected=0)
+        _, states = snapshot(root, cpu, expected=1)
         path, _, (usage, rejected, residency) = states["C2"]
-        if read(cpu_dir / "cpuidle" / path / "default_status") != "enabled":
-            raise ValueError(f"cpu{cpu} C2 is not enabled by default")
+        if read(cpu_dir / "cpuidle" / path / "default_status") != "disabled":
+            raise ValueError(f"cpu{cpu} C2 is not disabled by default")
         found.append((cpu, usage, rejected, residency))
     if len(found) != 4:
         raise ValueError(f"expected four online A51 C2 devices, found {len(found)}")
-    print("Four A51 Cortex-A53 cores: C2 enabled by default and currently enabled")
+    print("Four A51 Cortex-A53 cores: C2 disabled by default and currently disabled")
     print("CPU C2_entered C2_rejected C2_time_us (lifetime counters)")
     for cpu, usage, rejected, residency in sorted(found):
         print(f"cpu{cpu} {usage} {rejected} {residency}")

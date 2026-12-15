@@ -81,6 +81,36 @@ done
 cmp <(tar -xOf boot-arch-loopback.tar boot.img) boot-arch-loopback.img
 cmp <(tar -xOf boot-recovery-test.tar boot.img) recovery-arch.img
 cd "$F"
+if command -v dtc >/dev/null && command -v fdtget >/dev/null && command -v fdtput >/dev/null; then
+  out=output/a51-v1
+  staged="$out/kernel-loopback/exynos9611-a51.dtb"
+  printf '/dts-v1/; / { chosen { bootargs = "console=tty0 rootfstype=ramfs"; }; };\n' |
+      dtc -I dts -O dtb -o "$staged"
+  cp "$staged" original.dtb
+  cp "$out/boot-arch-loopback.tar" original.tar
+  A51_BOOT_SAFE=1 scripts/build-boot.sh loopback
+  cmp "$staged" original.dtb
+  cmp "$out/boot-arch-loopback.tar" original.tar
+  [[ $(tar -tf "$out/boot-arch-loopback-safe.tar") == boot.img ]]
+  tar -xOf "$out/boot-arch-loopback-safe.tar" boot.img > safe.img
+  cmp safe.img "$out/boot-arch-loopback-safe.img"
+  # Fixture repacker concatenates template, Image and the real DTB.
+  prefix=$(( $(wc -c < firmware/boot-clean.img) + $(wc -c < "$out/kernel-loopback/Image") ))
+  tail -c "+$((prefix + 1))" safe.img > safe.dtb
+  [[ $(fdtget -t s safe.dtb /chosen bootargs) == \
+    'console=tty0 rootfstype=ramfs cpuidle.off=1 exynos9610_g3d_pd.acpm_dvfs=0' ]]
+  fdtput -t s "$staged" /chosen bootargs 'cpuidle.off=0'
+  if A51_BOOT_SAFE=1 scripts/build-boot.sh loopback >/dev/null 2>&1; then echo 'FAIL conflicting bootargs accepted'; exit 1; fi
+  cp original.dtb "$staged"
+  cp "$A51_CONFIG" config.saved
+  printf '\nBUILD_ODIN_ARCHIVE=no\n' >> "$A51_CONFIG"
+  if A51_BOOT_SAFE=1 scripts/build-boot.sh loopback >/dev/null 2>&1; then echo 'FAIL disabled safe Odin archive accepted'; exit 1; fi
+  mv config.saved "$A51_CONFIG"
+  if A51_BOOT_SAFE=1 scripts/build-boot.sh recovery >/dev/null 2>&1; then echo 'FAIL non-loopback safe BOOT accepted'; exit 1; fi
+  echo 'PASS: safe BOOT archive and DTB args; original BOOT and DTB preserved.'
+else
+  echo 'SKIP: safe BOOT fixture needs dtc, fdtget, and fdtput.'
+fi
 scripts/checksums.sh
 (cd output/a51-v1; sha256sum -c SHA256SUMS >/dev/null)
 # Negative: original rootfs path is rejected; invalid username is rejected;

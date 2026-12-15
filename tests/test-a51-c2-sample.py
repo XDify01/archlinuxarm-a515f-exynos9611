@@ -63,8 +63,8 @@ class SampleTests(unittest.TestCase):
     def test_defaults_all_supported_cores(self):
         from shutil import copytree
 
-        self.state(1, "disable", 0)
-        self.state(1, "default_status", "enabled")
+        self.state(1, "disable", 1)
+        self.state(1, "default_status", "disabled")
         self.write("online", "0-7")
         for cpu in (0, 2, 3):
             copytree(self.root / "cpu1", self.root / f"cpu{cpu}")
@@ -74,15 +74,15 @@ class SampleTests(unittest.TestCase):
         self.assertIn("Four A51 Cortex-A53 cores", out.getvalue())
         self.assertEqual([line.split()[0] for line in out.getvalue().splitlines()[2:]],
                          ["cpu0", "cpu1", "cpu2", "cpu3"])
-        self.state(1, "disable", 1)
+        self.state(1, "disable", 0)
         with self.assertRaisesRegex(ValueError, "idle states do not match"):
             SAMPLER["check_defaults"](self.root)
-        self.state(1, "disable", 0)
-        self.state(1, "default_status", "disabled")
-        with self.assertRaisesRegex(ValueError, "not enabled by default"):
+        self.state(1, "disable", 1)
+        self.state(1, "default_status", "enabled")
+        with self.assertRaisesRegex(ValueError, "not disabled by default"):
             SAMPLER["check_defaults"](self.root)
         (self.root / "cpu2/cpuidle/driver/name").unlink()
-        self.state(1, "default_status", "enabled")
+        self.state(1, "default_status", "disabled")
         with self.assertRaisesRegex(ValueError, "found 3"):
             SAMPLER["check_defaults"](self.root)
 

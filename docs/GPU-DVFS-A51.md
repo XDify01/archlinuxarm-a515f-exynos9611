@@ -1,10 +1,10 @@
 # Galaxy A51: G3D firmware DVFS verification
 
-Standard Galaxy A51 builds enable the G3D DVFS checks by default. No separate
-test kernel is needed. Actual frequency scaling remains hardware-unverified:
-if any firmware check fails, Panfrost keeps the boot clock and registers no GPU
-devfreq device. G3D DVFS does not use the CPU's AP PLL workaround or write GPU
-voltage itself.
+Standard Galaxy A51 builds use the fixed GPU boot clock while the
+boot regression is being investigated. The channel-0 DVFS backend remains
+compiled; it can be tested later in the same kernel with a different boot
+argument. Frequency scaling remains hardware-unverified. G3D DVFS does not
+use the CPU's AP PLL workaround or write GPU voltage itself.
 
 ## Source and mechanism
 
@@ -74,19 +74,23 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
 
 ## Build and boot
 
-1. Keep your current working BOOT and matching modules for rollback. Build
-   normally with the tracked `configs/kernel-a51.config`, which already sets
-   `CONFIG_EXYNOS9610_G3D_ACPM_DVFS=y`. No special worktree or boot argument
-   is required. Do not use recovery or system suspend for these tests.
-2. Boot the matching standard build and check:
+1. Keep your working BOOT and matching modules for rollback. On the first
+   ordinary boot, leave GPU DVFS off. Verify working graphics and that
+   `cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs` prints `N`.
+   No GPU devfreq device is expected in that case.
+2. Only after the ordinary boot is stable, a separate attended GPU test can
+   use the same kernel and modules with
+   `exynos9610_g3d_pd.acpm_dvfs=1` appended to the existing kernel bootargs.
+   Do not also enable C2 during that first comparison. Do not live-rebind
+   Panfrost on an active display, use recovery, or trigger system suspend.
+   Confirm the argument took effect and collect:
    ```sh
    uname -r
    cat /sys/module/exynos9610_g3d_pd/parameters/acpm_dvfs
    sudo dmesg | grep -Ei 'G3D ACPM|G3D DVFS|panfrost|acpm.*timeout|deferred probe|ch0'
    ls -d /sys/class/devfreq/*11500000.gpu*
    ```
-   The module parameter should print `Y`. This means the driver is enabled to
-   check the firmware, not that DVFS is active.
+   `Y` means the driver attempts the checks, not that DVFS is active.
    If the GPU starts before ACPM, there may be no devfreq device until reprobe.
    With the standard timeout, allow 10 seconds after early boot before
    judging a missing node, and check `/sys/kernel/debug/devices_deferred` if
@@ -115,10 +119,7 @@ with `deferred_probe_timeout=-1` when testing a missing provider.
 If your boot setup lets you append arguments, add
 `exynos9610_g3d_pd.acpm_dvfs=0` to the existing kernel command line. Do not
 replace or force the full command line. This skips the G3D checks and uses the
-original fixed clock. Verify that the module parameter prints `N`. If you
-cannot append a boot argument, the rollback BOOT still works; for a persistent
-fixed-clock build, unset `CONFIG_EXYNOS9610_G3D_ACPM_DVFS` in your local builder
-config.
+original fixed clock. Verify that the module parameter prints `N`. The standard build already defaults to this fixed-clock path.
 
 ## Confirm real transitions
 
