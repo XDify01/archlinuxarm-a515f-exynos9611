@@ -1,0 +1,849 @@
+diff --git a/drivers/firmware/samsung/exynos-acpm.c b/drivers/firmware/samsung/exynos-acpm.c
+index 654201dbc5555149df59e1683076e933ab0fd578..760a14764f0870fc30c2d2dcd505656ed79fa29c 100644
+--- a/drivers/firmware/samsung/exynos-acpm.c
++++ b/drivers/firmware/samsung/exynos-acpm.c
+@@ -23,6 +23,9 @@
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/math.h>
++#include <linux/math64.h>
++#include <linux/mfd/syscon.h>
++#include <linux/regmap.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/of_platform.h>
+@@ -162,6 +165,11 @@ struct acpm_rx_data {
+  * @poll_completion:	indicates if the transfer needs to be polled for
+  *			completion or interrupt mode is used.
+  * @irq_done:	completed when the firmware signals an RX for this channel.
++ * @audio12_waiting: one Audio12 observation is serialized by the TX lock.
++ * @audio12_raw_pending: observed the query's physical pending status.
++ * @audio12_epoch_before: physical ch5 IRQ epoch sampled before TX.
++ * @audio12_epoch_after: most recent observed physical ch5 IRQ epoch.
++ * @audio12_rx_before: RX slot captured before issuing the query.
+  * @bitmap_seqnum: bitmap that tracks the messages on the TX/RX queues.
+  * @rx_data:	internal buffer used to drain the RX queue.
+  */
+@@ -188,6 +196,11 @@ struct acpm_chan {
+ 	u8 id;
+ 	bool poll_completion;
+ 	struct completion irq_done;
++	bool audio12_waiting;
++	bool audio12_raw_pending;
++	u32 audio12_epoch_before;
++	u32 audio12_epoch_after;
++	u32 audio12_rx_before[4];
+ 
+ 	DECLARE_BITMAP(bitmap_seqnum, ACPM_SEQNUM_MAX - 1);
+ 	struct acpm_rx_data rx_data[ACPM_SEQNUM_MAX];
+@@ -259,6 +272,17 @@ static void acpm_get_saved_rx(struct acpm_chan *achan,
+  *
+  * Return: 0 on success, -errno otherwise.
+  */
++static bool a51_audio12_fresh_slot(u32 tx_seq, u32 previous_epoch,
++				   u32 current_epoch, bool pending,
++				   const u32 previous[4],
++				   const u32 first[4], const u32 second[4])
++{
++	return (pending || current_epoch != previous_epoch) &&
++	       FIELD_GET(ACPM_PROTOCOL_SEQNUM, first[0]) == tx_seq &&
++	       memcmp(previous, first, 4 * sizeof(u32)) &&
++	       !memcmp(first, second, 4 * sizeof(u32));
++}
++
+ static int acpm_get_rx(struct acpm_chan *achan, const struct acpm_xfer *xfer)
+ {
+ 	u32 rx_front, rx_seqnum, tx_seqnum, seqnum;
+@@ -283,6 +307,32 @@ static int acpm_get_rx(struct acpm_chan *achan, const struct acpm_xfer *xfer)
+ 	if (xfer->single_slot_reply && achan->type == ACPM_CHAN_TYPE_BUFFER &&
+ 	    achan->qlen == 1) {
+ 		base = achan->rx.base;
++		if (achan->audio12_waiting) {
++			u32 first[4], second[4], epoch;
++			bool pending;
++			int ret;
++
++			ret = exynos_mbox_audio12_dvfs_rx(achan->chan, &epoch,
++							 &pending);
++			if (ret)
++				return ret;
++			achan->audio12_epoch_after = epoch;
++			achan->audio12_raw_pending |= pending;
++			if (!pending && epoch == achan->audio12_epoch_before)
++				return 0;
++			__ioread32_copy(first, base, ARRAY_SIZE(first));
++			__ioread32_copy(second, base, ARRAY_SIZE(second));
++			if (!a51_audio12_fresh_slot(tx_seqnum,
++						    achan->audio12_epoch_before,
++						    epoch, pending,
++						    achan->audio12_rx_before,
++						    first, second))
++				return 0;
++			memcpy(xfer->rxd, second, sizeof(second));
++			clear_bit(tx_seqnum - 1, achan->bitmap_seqnum);
++			exynos_mbox_chan_ack(achan->chan, achan->id);
++			return 0;
++		}
+ 		if (!(exynos_mbox_int_status(achan->chan) & BIT(achan->id)))
+ 			return 0;
+ 
+@@ -584,7 +634,10 @@ int acpm_do_cmd(struct acpm_handle *handle, unsigned int acpm_chan_id,
+ }
+ EXPORT_SYMBOL_GPL(acpm_do_cmd);
+ 
+-int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
++#define ACPM_A51_AUDIO12_DVFS_CHANNEL	5
++
++static int __acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer,
++			  bool audio12_observation)
+ {
+ 	struct acpm_info *acpm = handle_to_acpm_info(handle);
+ 	struct exynos_mbox_msg msg;
+@@ -597,6 +650,16 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+ 
+ 	achan = &acpm->chans[xfer->acpm_chan_id];
+ 
++	/* Audio12 reserves this channel for its one qualified FREQ_GET.
++	 * No other in-kernel client can overwrite a timed-out observation.
++	 */
++	if (of_device_is_compatible(acpm->dev->of_node,
++				     "samsung,exynos9611-acpm-ipc") &&
++	    (xfer->acpm_chan_id == ACPM_A51_AUDIO12_DVFS_CHANNEL ||
++	     achan->id == ACPM_A51_AUDIO12_DVFS_CHANNEL) &&
++	    !audio12_observation)
++		return -EOPNOTSUPP;
++
+ 	if (!xfer->txd || xfer->txlen > achan->mlen || xfer->rxlen > achan->mlen)
+ 		return -EINVAL;
+ 
+@@ -613,6 +676,29 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+ 
+ 	scoped_guard(mutex, &achan->tx_lock) {
+ 		tx_front = readl(achan->tx.front);
++		if (audio12_observation) {
++			bool pending;
++			u32 epoch;
++
++			if (achan->qlen != 1 || achan->type != ACPM_CHAN_TYPE_BUFFER ||
++			    tx_front || readl(achan->tx.rear) ||
++			    readl(achan->rx.front) || readl(achan->rx.rear) ||
++			    !bitmap_empty(achan->bitmap_seqnum, ACPM_SEQNUM_MAX - 1))
++				return -EBUSY;
++			ret = exynos_mbox_audio12_dvfs_rx(achan->chan, &epoch,
++							 &pending);
++			if (ret || pending)
++				return ret ?: -EBUSY;
++			achan->audio12_epoch_before = epoch;
++			achan->audio12_epoch_after = epoch;
++			__ioread32_copy(achan->audio12_rx_before, achan->rx.base,
++					ARRAY_SIZE(achan->audio12_rx_before));
++			ret = exynos_mbox_audio12_dvfs_rx(achan->chan, &epoch,
++							 &pending);
++			if (ret || pending || epoch != achan->audio12_epoch_before)
++				return ret ?: -EBUSY;
++			achan->audio12_waiting = true;
++		}
+ 
+ 		/*
+ 		 * A single-slot channel has no wrap-around: the slot is always
+@@ -656,8 +742,16 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+ 
+ 
+ 		ret = mbox_send_message(achan->chan, (void *)&msg);
+-		if (ret < 0)
++		if (ret < 0) {
++			if (audio12_observation) {
++				u32 seq = FIELD_GET(ACPM_PROTOCOL_SEQNUM,
++						    xfer->txd[0]);
++
++				achan->audio12_waiting = false;
++				clear_bit(seq - 1, achan->bitmap_seqnum);
++			}
+ 			return ret;
++		}
+ 
+ 		mbox_client_txdone(achan->chan, 0);
+ 		acpm_dump_chan(achan, "post");
+@@ -669,6 +763,8 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+ 		if (!xfer->no_wait && xfer->single_slot_reply &&
+ 		    achan->type == ACPM_CHAN_TYPE_BUFFER && achan->qlen == 1) {
+ 			ret = acpm_wait_for_message_response(achan, xfer);
++			if (audio12_observation)
++				achan->audio12_waiting = false;
+ 			if (ret) {
+ 				u32 seq = FIELD_GET(ACPM_PROTOCOL_SEQNUM,
+ 						    xfer->txd[0]);
+@@ -689,6 +785,10 @@ int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
+ 
+ 	return acpm_wait_for_message_response(achan, xfer);
+ }
++int acpm_do_xfer(struct acpm_handle *handle, const struct acpm_xfer *xfer)
++{
++	return __acpm_do_xfer(handle, xfer, false);
++}
+ EXPORT_SYMBOL_GPL(acpm_do_xfer);
+ 
+ /**
+@@ -1018,6 +1118,303 @@ static void acpm_setup_ops(struct acpm_info *acpm)
+ 	pmic_ops->update_reg = acpm_pmic_update_reg;
+ }
+ 
++/*
++ * Audio11 is an opt-in, read-only observation of the inherited A51 clock
++ * tree. Precondition registers and clock fields are from vendor CAL/ABOX
++ * and the boot-tested Audio09 experiment. Never touch the ABOX aperture.
++ */
++#define A51_AUDIO_CMU		0x14980000
++#define A51_AUDIO_CMU_LEN	0x8000
++#define A51_AUDIO_OSC		26000000U
++#define A51_DISPAUD_STATUS	0x4004
++#define A51_ABOX_CPU_CFG	0x2520
++#define A51_ABOX_CPU_STATUS	0x2524
++#define A51_ABOX_CPU_OPTION	0x2528
++#define A51_ABOX_OFF_STATUS	0x10010000
++#define A51_AUD_PLL		0x0160
++#define A51_AUD_PLL_K		0x016c
++#define A51_AUDIF_DIV		0x1800
++#define A51_AUD_BUS_DIV		0x1808
++#define A51_AUD_BUS_MUX		0x1000
++#define A51_AUD_REF_USER	0x0100
++#define A51_PMIC_TYPE		1
++#define A51_BUCK4_CTRL		0x1e
++#define A51_BUCK4_OUT		0x1f
++
++struct a51_audio_guard {
++	u32 domain;
++	u32 request;
++	u32 status;
++	u32 option;
++};
++
++struct a51_audio_clock {
++	u32 pll;
++	u32 pll_k;
++	u32 audif_div;
++	u32 bus_div;
++	u32 bus_mux;
++	u32 ref_user;
++};
++
++struct a51_audio_rates {
++	u64 pll_out_hz;
++	u64 audif_config_hz;
++	u64 bus_config_hz;
++	const char *bus_parent;
++};
++
++static bool a51_guard_ok(const struct a51_audio_guard *g)
++{
++	return (g->domain & 0xf) == 0xf &&
++	       (g->request == 0 || g->request == 1) &&
++	       g->status == A51_ABOX_OFF_STATUS && g->option == 0;
++}
++
++static int a51_clock_decode(const struct a51_audio_clock *c,
++			    struct a51_audio_rates *r)
++{
++	u32 m = FIELD_GET(GENMASK(25, 16), c->pll);
++	u32 p = FIELD_GET(GENMASK(13, 8), c->pll);
++	u32 s = c->pll & 7;
++	s32 k = c->pll_k & 0xffff;
++	s64 mult;
++
++	if (k >= 32768)
++		k -= 65536;
++	if (c->pll == U32_MAX || c->pll_k == U32_MAX ||
++	    c->audif_div == U32_MAX || c->bus_div == U32_MAX ||
++	    c->bus_mux == U32_MAX || c->ref_user == U32_MAX)
++		return -ENODATA;
++	if (!(c->pll | c->pll_k | c->audif_div | c->bus_div |
++	      c->bus_mux | c->ref_user))
++		return -ENODATA;
++	if ((c->audif_div | c->bus_div | c->bus_mux) & BIT(16) ||
++	    c->ref_user & BIT(7))
++		return -EAGAIN;
++
++	if (!(c->pll & BIT(4))) {
++		r->pll_out_hz = A51_AUDIO_OSC;
++	} else {
++		mult = (s64)m * 65536 + k;
++		if ((c->pll & (BIT(31) | BIT(29))) != (BIT(31) | BIT(29)) ||
++		    !p || mult <= 0)
++			return -ENODATA;
++		r->pll_out_hz = div64_u64((u64)A51_AUDIO_OSC * mult,
++					  (u64)p * 65536 * (1 << s));
++	}
++	r->audif_config_hz = div64_u64(r->pll_out_hz,
++				      (c->audif_div & 0x1ff) + 1);
++	if (!(c->bus_mux & BIT(0))) {
++		r->bus_parent = "aud-pll-divider";
++		r->bus_config_hz = div64_u64(r->pll_out_hz,
++					    (c->bus_div & 7) + 1);
++	} else if (!(c->ref_user & BIT(4))) {
++		r->bus_parent = "oscillator";
++		r->bus_config_hz = A51_AUDIO_OSC;
++	} else {
++		r->bus_parent = "top-aud-reference-not-read";
++		r->bus_config_hz = 0;
++	}
++
++	return 0;
++}
++
++static u32 a51_buck4_selector_uv(u8 selector)
++{
++	return 300000 + 6250 * (u32)selector;
++}
++
++static int a51_read_audio_guard(struct regmap *pmu, struct a51_audio_guard *g)
++{
++	int ret;
++
++	ret = regmap_read(pmu, A51_DISPAUD_STATUS, &g->domain);
++	if (!ret)
++		ret = regmap_read(pmu, A51_ABOX_CPU_CFG, &g->request);
++	if (!ret)
++		ret = regmap_read(pmu, A51_ABOX_CPU_STATUS, &g->status);
++	if (!ret)
++		ret = regmap_read(pmu, A51_ABOX_CPU_OPTION, &g->option);
++	return ret;
++}
++
++static struct regmap *a51_audio_pmu(void)
++{
++	struct device_node *np;
++	struct resource res;
++	struct regmap *map = ERR_PTR(-ENODEV);
++
++	np = of_find_compatible_node(NULL, NULL, "samsung,exynos9610-pmu");
++	if (!np)
++		return map;
++	if (!of_address_to_resource(np, 0, &res) && res.start == 0x11860000 &&
++	    resource_size(&res) == 0x10000)
++		map = syscon_node_to_regmap(np);
++	of_node_put(np);
++	return map;
++}
++
++static void a51_read_audio_clock(void __iomem *base, struct a51_audio_clock *c)
++{
++	c->pll = readl(base + A51_AUD_PLL);
++	c->pll_k = readl(base + A51_AUD_PLL_K);
++	c->audif_div = readl(base + A51_AUDIF_DIV);
++	c->bus_div = readl(base + A51_AUD_BUS_DIV);
++	c->bus_mux = readl(base + A51_AUD_BUS_MUX);
++	c->ref_user = readl(base + A51_AUD_REF_USER);
++}
++
++static int a51_audio_clock_state_show(struct seq_file *s, void *unused)
++{
++	struct a51_audio_guard before = {}, after = {};
++	struct a51_audio_clock first = {}, second = {};
++	struct a51_audio_rates rate = {};
++	const char *status = "pmu-unavailable";
++	struct regmap *pmu = a51_audio_pmu();
++	void __iomem *base;
++
++	seq_puts(s, "a51-audio-clock-v1\n");
++	if (IS_ERR(pmu) || a51_read_audio_guard(pmu, &before))
++		goto done;
++	seq_printf(s, "dispaud=0x%08x\ncpu_request=0x%08x\ncpu_status=0x%08x\ncpu_option=0x%08x\n",
++		   before.domain, before.request, before.status, before.option);
++	status = "power-guard-rejected";
++	if (!a51_guard_ok(&before))
++		goto done;
++
++	/* The default kernel has no owner for this CAL aperture. Refuse to
++	 * peek into it if a clock driver or Audio09 already owns the region.
++	 */
++	status = "cmu-claimed";
++	if (!request_mem_region(A51_AUDIO_CMU, A51_AUDIO_CMU_LEN,
++				"a51-audio-clock-readout"))
++		goto done;
++	base = ioremap(A51_AUDIO_CMU, A51_AUDIO_CMU_LEN);
++	status = "cmu-unavailable";
++	if (!base)
++		goto release;
++
++	status = "unstable";
++	if (a51_read_audio_guard(pmu, &after) ||
++	    memcmp(&before, &after, sizeof(before)))
++		goto unmap;
++	a51_read_audio_clock(base, &first);
++	if (a51_read_audio_guard(pmu, &after) ||
++	    memcmp(&before, &after, sizeof(before)))
++		goto unmap;
++	a51_read_audio_clock(base, &second);
++	if (a51_read_audio_guard(pmu, &after) ||
++	    memcmp(&before, &after, sizeof(before)) ||
++	    memcmp(&first, &second, sizeof(first)))
++		goto unmap;
++
++	seq_printf(s, "pll=0x%08x\npll_k=0x%08x\naudif_div=0x%08x\nbus_div=0x%08x\nbus_mux=0x%08x\nref_user=0x%08x\n",
++		   first.pll, first.pll_k, first.audif_div, first.bus_div,
++		   first.bus_mux, first.ref_user);
++	status = "clock-config-unverified";
++	if (a51_clock_decode(&first, &rate))
++		goto unmap;
++	status = "present";
++	seq_printf(s, "pll_out_hz=%llu\naudif_config_hz=%llu\nbus_config_hz=%llu\nbus_parent=%s\n",
++		   rate.pll_out_hz, rate.audif_config_hz, rate.bus_config_hz,
++		   rate.bus_parent);
++unmap:
++	iounmap(base);
++release:
++	release_mem_region(A51_AUDIO_CMU, A51_AUDIO_CMU_LEN);
++done:
++	seq_printf(s, "status=%s\n", status);
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(a51_audio_clock_state);
++
++static int a51_audio_vdd_int_show(struct seq_file *s, void *unused)
++{
++	struct acpm_info *acpm = s->private;
++	unsigned int ch = ACPM_EXYNOS9611_PMIC_CHAN;
++	struct acpm_chan *achan;
++	u8 ctrl[2], out[2];
++	unsigned int i;
++	int ret;
++
++	seq_puts(s, "a51-audio-vdd-int-v1\n");
++	/* Separate and explicit. No DVFS request or channel 5 access. */
++	if (ch >= acpm->num_chans)
++		goto unsupported;
++	achan = &acpm->chans[ch];
++	if (achan->id != ch || achan->qlen != 3 || achan->mlen != 16 ||
++	    !achan->poll_completion || !acpm->handle.ops.pmic_ops.read_reg)
++		goto unsupported;
++
++	for (i = 0; i < ARRAY_SIZE(ctrl); i++) {
++		ret = acpm->handle.ops.pmic_ops.read_reg(&acpm->handle, ch,
++				A51_PMIC_TYPE, A51_BUCK4_CTRL, 0, &ctrl[i]);
++		if (!ret)
++			ret = acpm->handle.ops.pmic_ops.read_reg(&acpm->handle, ch,
++				A51_PMIC_TYPE, A51_BUCK4_OUT, 0, &out[i]);
++		if (ret) {
++			seq_printf(s, "status=pmic-read-failed\nerror=%d\n", ret);
++			return 0;
++		}
++	}
++	if (ctrl[0] != ctrl[1] || out[0] != out[1]) {
++		seq_puts(s, "status=unstable\n");
++		return 0;
++	}
++	seq_printf(s, "status=present\nb4ctrl=0x%02x\nb4out=0x%02x\nmode=%u\nselector_uv=%u\n",
++		   ctrl[0], out[0], ctrl[0] >> 6, a51_buck4_selector_uv(out[0]));
++	return 0;
++unsupported:
++	seq_puts(s, "status=unsupported-pmic-channel\n");
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(a51_audio_vdd_int);
++
++static void a51_audio_debugfs_remove(void *arg)
++{
++	debugfs_remove(arg);
++}
++
++static void a51_audio_add_readout(struct acpm_info *acpm, const char *name,
++				  const struct file_operations *fops)
++{
++	struct dentry *entry = debugfs_create_file(name, 0400, acpm->debugfs,
++						  acpm, fops);
++
++	if (!IS_ERR_OR_NULL(entry) &&
++	    devm_add_action_or_reset(acpm->dev, a51_audio_debugfs_remove, entry))
++		dev_warn(acpm->dev, "Could not retain %s readout\n", name);
++}
++
++static const struct file_operations a51_audio12_gear_fops;
++
++static void a51_audio_readout_create(struct acpm_info *acpm,
++				     const struct resource *res)
++{
++	struct device_node *root;
++	const char *model;
++	bool supported;
++
++	if (!of_device_is_compatible(acpm->dev->of_node,
++				     "samsung,exynos9611-acpm-ipc") ||
++	    res->start != 0x2039000 || resource_size(res) != 0x15000)
++		return;
++	root = of_find_node_by_path("/");
++	if (!root)
++		return;
++	supported = !of_property_read_string(root, "model", &model) &&
++		!strcmp(model, "Samsung A51 EUR OPEN REV01 based on Exynos9611");
++	of_node_put(root);
++	if (!supported)
++		return;
++
++	a51_audio_add_readout(acpm, "a51_audio_clock_state",
++			      &a51_audio_clock_state_fops);
++	a51_audio_add_readout(acpm, "a51_audio_vdd_int", &a51_audio_vdd_int_fops);
++	a51_audio_add_readout(acpm, "a51_audio12_aud_gear", &a51_audio12_gear_fops);
++}
++
+ static int acpm_probe(struct platform_device *pdev)
+ {
+ 	const struct acpm_match_data *match_data;
+@@ -1076,6 +1473,7 @@ static int acpm_probe(struct platform_device *pdev)
+ 			    &acpm_plugins_fops);
+ 	debugfs_create_file("fvmap_raw", 0444, acpm->debugfs, acpm,
+ 			    &acpm_fvmap_raw_fops);
++	a51_audio_readout_create(acpm, &res);
+ 
+ 	return devm_of_platform_populate(dev);
+ }
+@@ -1672,7 +2070,7 @@ static bool acpm_a51_dvfs_name(struct acpm_info *acpm, u32 off)
+ 	return false;
+ }
+ 
+-static int acpm_a51_g3d_check_channel(struct acpm_info *acpm)
++static int acpm_a51_dvfs_check_channel(struct acpm_info *acpm)
+ {
+ 	const unsigned int channel = ACPM_A51_G3D_CHANNEL;
+ 	const struct acpm_chan *achan;
+@@ -1684,7 +2082,7 @@ static int acpm_a51_g3d_check_channel(struct acpm_info *acpm)
+ 	/* The vendor driver lets the AP use only ipc_ap_max entries. */
+ 	count = readl(sram + ACPM_A51_INITDATA + 0x18);
+ 	if (count > acpm->num_chans || channel >= count) {
+-		dev_info(acpm->dev, "G3D ACPM preflight: AP channel count %u excludes ch%u\n",
++		dev_info(acpm->dev, "A51 ACPM preflight: AP channel count %u excludes ch%u\n",
+ 			 count, channel);
+ 		return -ENODATA;
+ 	}
+@@ -1699,7 +2097,7 @@ static int acpm_a51_g3d_check_channel(struct acpm_info *acpm)
+ 	owner = readl(&desc->owner);
+ 	field = readl(&desc->field);
+ 	dev_info(acpm->dev,
+-		 "G3D ACPM preflight: ap-chans=%u id=%u channel-field=%u owner=%d type=%u qlen=%u mlen=%u poll=%u\n",
++		 "A51 ACPM preflight: ap-chans=%u id=%u channel-field=%u owner=%d type=%u qlen=%u mlen=%u poll=%u\n",
+ 		 count, achan->id, field, owner, achan->type, achan->qlen,
+ 		 achan->mlen, achan->poll_completion);
+ 
+@@ -1731,8 +2129,9 @@ static int acpm_a51_g3d_check_channel(struct acpm_info *acpm)
+ 	return 0;
+ }
+ 
+-static int acpm_a51_g3d_read_fvmap(struct acpm_info *acpm,
+-				 struct acpm_a51_g3d_fvmap *map)
++static int acpm_a51_read_fvmap(struct acpm_info *acpm,
++			      struct acpm_a51_g3d_fvmap *map, u32 domain,
++			      u32 min_uv, u32 max_uv)
+ {
+ 	const u32 headers = ACPM_A51_FVMAP_DOMAINS * ACPM_A51_FVMAP_HDR_SIZE;
+ 	void __iomem *sram = acpm->sram_base;
+@@ -1774,7 +2173,9 @@ static int acpm_a51_g3d_read_fvmap(struct acpm_info *acpm,
+ 			    ACPM_A51_SRAM_SIZE))
+ 		return -EBADMSG;
+ 
+-	hdr = map->offset + ACPM_A51_G3D_DOMAIN * ACPM_A51_FVMAP_HDR_SIZE;
++	if (domain >= ACPM_A51_FVMAP_DOMAINS)
++		return -EINVAL;
++	hdr = map->offset + domain * ACPM_A51_FVMAP_HDR_SIZE;
+ 	map->level_count = (readl(sram + hdr) >> 8) & 0xff;
+ 	/* o_ratevolt is relative to the complete map, not this header. */
+ 	rows = readl(sram + hdr + 20) & 0xffff;
+@@ -1788,8 +2189,7 @@ static int acpm_a51_g3d_read_fvmap(struct acpm_info *acpm,
+ 		u32 khz = readl(sram + map->offset + rows + i * 8);
+ 		u32 uv = readl(sram + map->offset + rows + i * 8 + 4);
+ 
+-		/* Bounds from the vendor A51 BUCK5 constraints; no voltage writes. */
+-		if (!khz || khz > 3000000 || uv < 500000 || uv > 1200000)
++		if (!khz || khz > 3000000 || uv < min_uv || uv > max_uv)
+ 			return -EBADMSG;
+ 		for (j = 0; j < i; j++)
+ 			if (khz == map->rows[j][0])
+@@ -1815,20 +2215,22 @@ int acpm_a51_g3d_preflight(struct acpm_handle *handle, unsigned long boot_hz)
+ 		return -EOPNOTSUPP;
+ 	}
+ 
+-	ret = acpm_a51_g3d_check_channel(acpm);
++	ret = acpm_a51_dvfs_check_channel(acpm);
+ 	if (ret) {
+ 		dev_info(acpm->dev, "G3D ACPM preflight: unusable channel metadata (%d); no query\n",
+ 			 ret);
+ 		return ret;
+ 	}
+ 
+-	ret = acpm_a51_g3d_read_fvmap(acpm, &first);
++	ret = acpm_a51_read_fvmap(acpm, &first, ACPM_A51_G3D_DOMAIN,
++				  500000, 1200000);
+ 	if (ret) {
+ 		dev_info(acpm->dev, "G3D ACPM preflight: no usable attached DVFS plugin/G3D FV map (%d); no query\n",
+ 			 ret);
+ 		return ret;
+ 	}
+-	ret = acpm_a51_g3d_read_fvmap(acpm, &second);
++	ret = acpm_a51_read_fvmap(acpm, &second, ACPM_A51_G3D_DOMAIN,
++				  500000, 1200000);
+ 	if (ret || memcmp(&first, &second, sizeof(first))) {
+ 		dev_info(acpm->dev, "G3D ACPM preflight: unstable firmware map; no query\n");
+ 		return -EIO;
+@@ -1850,6 +2252,156 @@ int acpm_a51_g3d_preflight(struct acpm_handle *handle, unsigned long boot_hz)
+ }
+ EXPORT_SYMBOL_GPL(acpm_a51_g3d_preflight);
+ 
++#define A51_AUDIO12_AUD_DOMAIN		8
++#define A51_AUDIO12_FREQ_GET		1
++#define A51_AUDIO12_BOOT_KHZ		1180000
++
++struct a51_audio12_gear_result {
++	const char *status;
++	int error;
++	u32 rx[4];
++	u32 gear_khz;
++	u32 fvmap_uv;
++	u32 boot_row_uv;
++	u32 irq_epoch_delta;
++	bool saw_raw_pending;
++};
++
++static DEFINE_MUTEX(a51_audio12_query_lock);
++static bool a51_audio12_query_attempted;
++static struct a51_audio12_gear_result a51_audio12_result;
++
++/* Use the vendor reply's rate word, but only accept our own fresh message.
++ * The generic single-slot receive additionally requires an RX doorbell
++ * plus matching sequence before reporting success. A stale slot is not
++ * an acknowledgment, and a table row is not a live voltage.
++ */
++static int a51_audio12_check_reply(const u32 tx[4], const u32 rx[4])
++{
++	if (!FIELD_GET(ACPM_PROTOCOL_SEQNUM, tx[0]) ||
++	    rx[0] != tx[0] || rx[2] != A51_AUDIO12_FREQ_GET)
++		return -EPROTO;
++	return rx[1] ? 0 : -ENODATA;
++}
++
++static void a51_audio12_query(struct acpm_info *acpm,
++			      struct a51_audio12_gear_result *result)
++{
++	struct acpm_a51_g3d_fvmap first = {}, second = {};
++	struct a51_audio_guard before = {}, after = {};
++	struct device_node *np;
++	struct regmap *pmu;
++	unsigned int i;
++	u32 channel;
++	u32 request[] = { A51_AUDIO12_AUD_DOMAIN, 0, A51_AUDIO12_FREQ_GET, 0 };
++	struct acpm_xfer xfer = {
++		.txd = request,
++		.rxd = result->rx,
++		.txlen = sizeof(request),
++		.rxlen = sizeof(result->rx),
++		.acpm_chan_id = ACPM_A51_G3D_CHANNEL,
++		.front_mode = ACPM_FRONT_VENDOR,
++		.single_slot_reply = true,
++	};
++
++	result->status = "unsupported-dvfs-dt";
++	np = of_get_child_by_name(acpm->dev->of_node, "dvfs");
++	if (!np)
++		return;
++	result->error = of_property_read_u32(np, "acpm-ipc-channel", &channel);
++	if (!of_device_is_compatible(np, "samsung,exynos-acpm-dvfs") ||
++	    !of_device_is_available(np) || result->error ||
++	    channel != ACPM_A51_G3D_CHANNEL) {
++		of_node_put(np);
++		return;
++	}
++	of_node_put(np);
++
++	result->status = "unsupported-dvfs-channel";
++	if (acpm->initdata_base != ACPM_A51_INITDATA ||
++	    acpm->sram_size != ACPM_A51_SRAM_SIZE)
++		return;
++	result->error = acpm_a51_dvfs_check_channel(acpm);
++	if (result->error)
++		return;
++
++	result->status = "aud-fvmap-unverified";
++	result->error = acpm_a51_read_fvmap(acpm, &first, A51_AUDIO12_AUD_DOMAIN,
++					   1, 2000000);
++	if (result->error)
++		return;
++	for (i = 0; i < first.level_count; i++)
++		if (first.rows[i][0] == A51_AUDIO12_BOOT_KHZ)
++			result->boot_row_uv = first.rows[i][1];
++	if (!result->boot_row_uv)
++		return;
++
++	result->status = "power-guard-rejected";
++	pmu = a51_audio_pmu();
++	if (IS_ERR(pmu) || a51_read_audio_guard(pmu, &before) ||
++	    !a51_guard_ok(&before))
++		return;
++
++	result->status = "transport-unverified";
++	result->error = __acpm_do_xfer(&acpm->handle, &xfer, true);
++	result->irq_epoch_delta =
++		acpm->chans[ACPM_A51_G3D_CHANNEL].audio12_epoch_after -
++		acpm->chans[ACPM_A51_G3D_CHANNEL].audio12_epoch_before;
++	result->saw_raw_pending =
++		acpm->chans[ACPM_A51_G3D_CHANNEL].audio12_raw_pending;
++	if (result->error)
++		return;
++
++	result->status = "reply-unverified";
++	result->error = a51_audio12_check_reply(request, result->rx);
++	if (result->error)
++		return;
++	result->status = "guard-or-fvmap-changed";
++	if (a51_read_audio_guard(pmu, &after) ||
++	    memcmp(&before, &after, sizeof(before)))
++		return;
++	result->error = acpm_a51_read_fvmap(acpm, &second, A51_AUDIO12_AUD_DOMAIN,
++					   1, 2000000);
++	if (result->error || memcmp(&first, &second, sizeof(first)))
++		return;
++
++	result->status = "reply-rate-not-in-aud-table";
++	for (i = 0; i < first.level_count; i++) {
++		if (first.rows[i][0] != result->rx[1])
++			continue;
++		result->gear_khz = result->rx[1];
++		result->fvmap_uv = first.rows[i][1];
++		result->status = "live-gear-observed";
++		break;
++	}
++}
++
++static int a51_audio12_gear_show(struct seq_file *s, void *unused)
++{
++	const struct a51_audio12_gear_result *r = &a51_audio12_result;
++
++	/* Only one explicit read can attempt the transaction per boot.
++	 * Even an early refusal, timeout or failed send is final until reboot.
++	 */
++	scoped_guard(mutex, &a51_audio12_query_lock) {
++		if (!a51_audio12_query_attempted) {
++			a51_audio12_query_attempted = true;
++			a51_audio12_query(s->private, &a51_audio12_result);
++		}
++		seq_printf(s, "a51-audio12-aud-gear-v1\nstatus=%s\nerror=%d\n",
++			   r->status, r->error);
++		seq_printf(s, "reply=%08x %08x %08x %08x\n",
++			   r->rx[0], r->rx[1], r->rx[2], r->rx[3]);
++		seq_printf(s, "gear_khz=%u\ngear_table_uv=%u\nboot_row_table_uv=%u\n",
++			   r->gear_khz, r->fvmap_uv, r->boot_row_uv);
++		seq_printf(s, "wire_irq_epoch_delta=%u\nraw_pending_seen=%u\n",
++			   r->irq_epoch_delta, r->saw_raw_pending);
++		seq_puts(s, "dsp_start=not-implemented\n");
++	}
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(a51_audio12_gear);
++
+ static const struct acpm_match_data acpm_gs101 = {
+ 	.initdata_base = ACPM_GS101_INITDATA_BASE,
+ 	.num_chans_offset = offsetof(struct acpm_shmem, num_chans),
+diff --git a/drivers/mailbox/exynos-mailbox.c b/drivers/mailbox/exynos-mailbox.c
+index b65a0c35e18ecac6bbabeaef5d717ffcceefab49..d43898f5bba4d9bbd64e6cd4949804a04e2df005 100644
+--- a/drivers/mailbox/exynos-mailbox.c
++++ b/drivers/mailbox/exynos-mailbox.c
+@@ -5,6 +5,7 @@
+  * Copyright 2024 Linaro Ltd.
+  */
+ 
++#include <linux/atomic.h>
+ #include <linux/bitops.h>
+ #include <linux/bits.h>
+ #include <linux/clk.h>
+@@ -60,6 +61,8 @@ static const struct exynos_mbox_soc_data exynos_mbox_exynos9611 = {
+ 	.intmsr1 = 0x2c,
+ };
+ 
++#define EXYNOS_MBOX_AUDIO12_DVFS_WIRE_BIT	5
++
+ #define EXYNOS_MBOX_INTMR0_MASK		GENMASK(15, 0)
+ #define EXYNOS_MBOX_INTGR1_MASK		GENMASK(15, 0)
+ 
+@@ -81,6 +84,7 @@ struct exynos_mbox {
+ 	struct clk *pclk;
+ 	int irq;
+ 	u32 irq_status;
++	atomic_t audio12_dvfs_rx_epoch;
+ };
+ 
+ static int exynos_mbox_send_data(struct mbox_chan *chan, void *data)
+@@ -161,6 +165,13 @@ static irqreturn_t exynos_mbox_irq(int irq, void *data)
+ 	if (!status)
+ 		return IRQ_NONE;
+ 
++	/* Audio12 records the physical DVFS notification before INTCR1
++	 * clears it. The threaded mailbox client's index is not a wire ID.
++	 */
++	if (exynos_mbox->soc == &exynos_mbox_exynos9611 &&
++	    status & BIT(EXYNOS_MBOX_AUDIO12_DVFS_WIRE_BIT))
++		(void)atomic_inc_return(&exynos_mbox->audio12_dvfs_rx_epoch);
++
+ 	/* Acknowledge the pending interrupts before waking the thread. */
+ 	writel(status, exynos_mbox->regs + exynos_mbox->soc->intcr1);
+ 	exynos_mbox->irq_status = status;
+@@ -260,6 +271,22 @@ u32 exynos_mbox_int_status(struct mbox_chan *chan)
+ }
+ EXPORT_SYMBOL_GPL(exynos_mbox_int_status);
+ 
++/* An experiment-only observation of the physical channel 5 notification. */
++int exynos_mbox_audio12_dvfs_rx(struct mbox_chan *chan, u32 *epoch,
++			      bool *pending)
++{
++	struct exynos_mbox *mbox = dev_get_drvdata(chan->mbox->dev);
++
++	if (!mbox || mbox->soc != &exynos_mbox_exynos9611)
++		return -EOPNOTSUPP;
++
++	*pending = !!(readl(mbox->regs + mbox->soc->intsr1) &
++		      BIT(EXYNOS_MBOX_AUDIO12_DVFS_WIRE_BIT));
++	*epoch = (u32)atomic_read(&mbox->audio12_dvfs_rx_epoch);
++	return 0;
++}
++EXPORT_SYMBOL_GPL(exynos_mbox_audio12_dvfs_rx);
++
+ static int exynos_mbox_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+@@ -311,6 +338,7 @@ static int exynos_mbox_probe(struct platform_device *pdev)
+ 	exynos_mbox->mbox = mbox;
+ 	exynos_mbox->chans = chans;
+ 
++	atomic_set(&exynos_mbox->audio12_dvfs_rx_epoch, 0);
+ 	platform_set_drvdata(pdev, exynos_mbox);
+ 
+ 	/*
+diff --git a/include/linux/mailbox/exynos-message.h b/include/linux/mailbox/exynos-message.h
+index 5a23bfa4282aadc3b3de7bdffcd2507ac83ebc65..64ee14fcc57c93997a3d7b9a869ca04ae9d25753 100644
+--- a/include/linux/mailbox/exynos-message.h
++++ b/include/linux/mailbox/exynos-message.h
+@@ -8,6 +8,9 @@
+ #ifndef _LINUX_EXYNOS_MESSAGE_H_
+ #define _LINUX_EXYNOS_MESSAGE_H_
+ 
++#include <linux/errno.h>
++#include <linux/types.h>
++
+ #define EXYNOS_MBOX_CHAN_TYPE_DOORBELL		0
+ #define EXYNOS_MBOX_CHAN_TYPE_DATA		1
+ 
+@@ -16,6 +19,19 @@ struct exynos_mbox_msg {
+ 	unsigned int chan_type;
+ };
+ 
++struct mbox_chan;
++
++#if IS_ENABLED(CONFIG_EXYNOS_MBOX)
++int exynos_mbox_audio12_dvfs_rx(struct mbox_chan *chan, u32 *epoch,
++			      bool *pending);
++#else
++static inline int exynos_mbox_audio12_dvfs_rx(struct mbox_chan *chan, u32 *epoch,
++					     bool *pending)
++{
++	return -EOPNOTSUPP;
++}
++#endif
++
+ #endif /* _LINUX_EXYNOS_MESSAGE_H_ */
+ 
+ struct mbox_chan;
